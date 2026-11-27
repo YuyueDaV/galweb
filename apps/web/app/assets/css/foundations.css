@@ -92,15 +92,28 @@ textarea::placeholder {
   height: 18px;
 }
 .site-wrap .award-board-toolbar {
+  container: award-toolbar / inline-size;
   flex-wrap: wrap;
   gap: 12px;
   padding-block: 12px;
 }
-.site-wrap .award-search {
-  box-sizing: border-box;
+.site-wrap .award-search-slot {
   flex: 1 1 15rem;
   min-width: 0;
   max-width: 24rem;
+}
+@container award-toolbar (width < calc(38rem + 12px)) {
+  .site-wrap .award-search-slot {
+    flex-basis: 100%;
+    max-width: none;
+  }
+  .site-wrap .award-search-slot:empty {
+    display: none;
+  }
+}
+.site-wrap .award-search {
+  box-sizing: border-box;
+  width: 100%;
   min-height: 48px;
   gap: 10px;
   padding: 10px 16px;
@@ -263,10 +276,6 @@ textarea::placeholder {
   }
 }
 @media (max-width: 599px) {
-  .site-wrap .award-search {
-    flex-basis: 100%;
-    max-width: none;
-  }
   .site-wrap .category-grid {
     gap: 10px;
   }

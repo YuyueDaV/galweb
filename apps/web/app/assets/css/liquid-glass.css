@@ -259,7 +259,11 @@ html[data-theme='dark'] .site-wrap .experience-tabs:not(.member-tabs) {
   flex-wrap: wrap;
 }
 .feed-toolbar .feed-tabs {
+  position: relative;
+  isolation: isolate;
+  min-width: 0;
   height: auto;
+  flex-wrap: wrap;
   gap: 0.35rem;
   align-items: center;
 }
@@ -292,6 +296,26 @@ html[data-theme='dark'] .site-wrap .experience-tabs:not(.member-tabs) {
 }
 .feed-toolbar .feed-tabs button.active::after {
   display: none;
+}
+.feed-toolbar .feed-tabs:has(> .feed-tab-highlight[data-positioned]) > button {
+  border-color: transparent;
+  background-color: transparent;
+}
+.feed-toolbar .feed-tabs:has(> .feed-tab-highlight[data-positioned]) > button::before {
+  content: '';
+  position: absolute;
+  z-index: -2;
+  inset: -1px;
+  border: 1px solid var(--liquid-edge);
+  border-radius: inherit;
+  background-color: rgb(var(--liquid-rgb) / 66%);
+  pointer-events: none;
+}
+.feed-toolbar .feed-tabs:has(> .feed-tab-highlight[data-positioned]) > button.active::before {
+  visibility: hidden;
+}
+.feed-toolbar .feed-tab-highlight {
+  z-index: -1;
 }
 .feed-toolbar .feed-sort {
   box-sizing: border-box;
@@ -504,14 +528,13 @@ html[data-theme='dark'] .site-wrap .experience-tabs:not(.member-tabs) {
   background-color: rgb(var(--liquid-rgb) / 80%);
   color: var(--ink);
 }
-.site-wrap .award-board-toolbar {
-  container: award-toolbar / inline-size;
-}
 .site-wrap .award-tabs {
   box-sizing: border-box;
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);
+  position: relative;
+  isolation: isolate;
   flex: 1 1 min(100%, 23rem);
   min-width: 0;
   height: auto;
@@ -522,6 +545,7 @@ html[data-theme='dark'] .site-wrap .experience-tabs:not(.member-tabs) {
   background: rgb(var(--liquid-rgb) / 88%);
 }
 .site-wrap .award-tabs button {
+  z-index: 1;
   display: inline-flex;
   align-items: center;
   align-content: center;
@@ -540,11 +564,31 @@ html[data-theme='dark'] .site-wrap .experience-tabs:not(.member-tabs) {
   line-height: 1.5;
   white-space: normal;
 }
-.site-wrap .award-tabs button.active {
+.site-wrap .award-tabs button.active,
+.site-wrap :is(.award-tab-highlight, .feed-tab-highlight) {
   border-color: color-mix(in srgb, var(--orange) 45%, transparent);
   background: var(--orange-soft);
+}
+.site-wrap .award-tabs button.active {
   color: var(--orange);
   font-weight: 500;
+}
+.site-wrap :is(.award-tab-highlight, .feed-tab-highlight) {
+  position: absolute;
+  display: none;
+  box-sizing: border-box;
+  border-width: 1px;
+  border-style: solid;
+  border-radius: 999px;
+  transform-origin: left center;
+  pointer-events: none;
+}
+.site-wrap :is(.award-tab-highlight, .feed-tab-highlight)[data-positioned] {
+  display: block;
+}
+.site-wrap .award-tabs:has(> .award-tab-highlight[data-positioned]) > button.active {
+  border-color: transparent;
+  background: transparent;
 }
 .site-wrap .award-tabs button.active::after {
   display: none;
@@ -555,7 +599,7 @@ html[data-theme='dark'] .site-wrap .experience-tabs:not(.member-tabs) {
   border-radius: 999px;
 }
 @container award-toolbar (width < 420px) {
-  .site-wrap .award-tabs:has(> button:nth-child(4)) {
+  .site-wrap .award-tabs:has(> button:nth-of-type(4)) {
     grid-auto-flow: row;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     border-radius: var(--radius-card);
