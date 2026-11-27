@@ -50,12 +50,14 @@ async function bookmarkPost(event: MouseEvent) {
   if (await toggleBookmark(postId) && id.value === postId) playReactionFeedback(button)
 }
 async function deletePost(){if(deleteBusy.value||editBusy.value||editUploading.value)return;if(!deleteConfirm.value){deleteConfirm.value=true;return}deleteBusy.value=true;postActionError.value='';try{await auth.request('/posts/'+id.value,{},'DELETE');forum.forgetPost(id.value);await refreshTopics(true);notify('帖子已删除。');await navigateTo('/')}catch(e){postActionError.value=(e as Error).message}finally{deleteBusy.value=false}}
-async function targetReply(item:Reply){if(!auth.requireLogin('请先登录后回复帖子。'))return;replyTarget.value={id:item.id,author:item.author,content:item.content};await nextTick();replyInput.value?.focus();replyInput.value?.scrollIntoView({block:'center',behavior:'smooth'})}
+async function targetReply(item:Reply){if(!auth.requireLogin('请先登录后回复帖子。'))return;replyTarget.value={id:item.id,author:item.author,content:item.content};await nextTick();replyInput.value?.focus({preventScroll:true});replyInput.value?.scrollIntoView({block:'center'})}
 async function submitReply(){if(!auth.requireLogin('请先登录后回复帖子。'))return;if(replyBusy.value||!reply.value.trim())return;replyBusy.value=true;error.value='';try{const created=await forum.addReply(id.value,reply.value,replyTarget.value?.id);reply.value='';replyTarget.value=null;await refresh();await navigateTo({path:route.path,hash:'#reply-'+created.id},{replace:true});await scrollToHash()}catch(e){error.value=(e as Error).message}finally{replyBusy.value=false}}
 </script>
 <template>
  <div v-if="post" class="detail-grid" :class="{'reader-wide':wide}">
-  <div class="reading-progress" role="progressbar" aria-label="阅读进度" :aria-valuenow="progress" aria-valuemin="0" aria-valuemax="100"><span :style="{width:progress+'%'}"></span></div>
+  <Teleport to="#teleports">
+    <div class="reading-progress" role="progressbar" aria-label="阅读进度" :aria-valuenow="progress" aria-valuemin="0" aria-valuemax="100"><span :style="{width:progress+'%'}"></span></div>
+  </Teleport>
   <div><NuxtLink to="/#discussions" class="back-link"><AppIcon name="arrowLeft" :size="16" />回到社区广场</NuxtLink>
    <article ref="article" class="post-detail" :style="{'--reading-font-size':fontSize+'px'}"><div class="detail-tags"><span class="post-category">{{ post.category }}</span><span v-if="post.pinned" class="post-label pinned">置顶</span><span v-if="post.spoiler" class="post-label spoiler">包含剧透</span></div><h1>{{ post.title }}</h1>
     <div class="detail-author"><NuxtLink v-if="post.userId" :to="'/user/'+post.userId" :aria-label="'查看'+post.author+'的主页'"><UserAvatar class="post-avatar" :src="post.userId===auth.user.value?.id?auth.user.value?.avatarUrl:post.avatarUrl" :name="post.author" /></NuxtLink><UserAvatar v-else class="post-avatar" :src="post.avatarUrl" :name="post.author" /><div><strong><NuxtLink v-if="post.userId" :to="'/user/'+post.userId">{{ post.author }}</NuxtLink><template v-else>{{ post.author }}</template></strong><span>{{ post.time }} · {{ post.views }} 次阅读</span></div><button class="icon-button" :aria-label="bookmarks.includes(post.id)?'取消收藏':'收藏帖子'" :aria-pressed="bookmarks.includes(post.id)" :disabled="reactionPending(post.id,'bookmark')" @click="toggleBookmark(post.id)"><AppIcon name="bookmark" /></button></div>

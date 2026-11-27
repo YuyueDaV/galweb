@@ -4,6 +4,9 @@
     :is(
       .button,
       .icon-button,
+      :is(a, button).login-button,
+      .header-search :is(.search-trigger, .search-close),
+      .left-sidebar .sidebar-link,
       .category-card,
       .feed-tabs button,
       .write-link,
@@ -20,6 +23,9 @@
     :is(
       .button,
       .icon-button,
+      :is(a, button).login-button,
+      .header-search :is(.search-trigger, .search-close),
+      .left-sidebar .sidebar-link,
       .category-card,
       .feed-tabs button,
       .write-link,
@@ -30,6 +36,36 @@
     scale: 0.97;
     transition-duration: 90ms;
   }
+
+  .login-modal[open] {
+    animation: control-fade-in 160ms ease-out;
+  }
+}
+
+@media (max-width: 54.6875rem) and (prefers-reduced-motion: no-preference) {
+  .left-sidebar.mobile-open {
+    animation: mobile-nav-in 180ms var(--motion-ease);
+  }
+
+  .header-search.search-open {
+    animation: control-fade-in 160ms ease-out;
+  }
+}
+
+@keyframes mobile-nav-in {
+  from {
+    opacity: 0;
+    transform: translateX(-12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes control-fade-in {
+  from { opacity: 0.25; }
+  to { opacity: 1; }
 }
 
 @media (hover: none) {
@@ -43,6 +79,9 @@
     :is(
       .button,
       .icon-button,
+      :is(a, button).login-button,
+      .header-search :is(.search-trigger, .search-close),
+      .left-sidebar .sidebar-link,
       .category-card,
       .feed-tabs button,
       .write-link,

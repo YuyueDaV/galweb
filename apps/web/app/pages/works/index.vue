@@ -216,6 +216,13 @@ useSeoMeta({ title: '作品书架 · 澄之响' })
 </template>
 
 <style scoped>
+/* Defer offscreen content while the cover ratio and the text estimate reserve its space. */
+.works-grid :is(.work-cover, .work-card-copy) {
+  content-visibility: auto;
+}
+.works-grid .work-card-copy {
+  contain-intrinsic-block-size: auto 7rem;
+}
 .work-card-footer {
   gap: 0.5rem;
   font-size: max(14px, 0.7rem);

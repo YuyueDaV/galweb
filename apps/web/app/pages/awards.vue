@@ -4,6 +4,7 @@ import { ballotRules, phaseNames, formatAwardTime, formatNominationTime, nominat
 import type { AwardCandidate } from '~/types/awards'
 import type { AwardArchiveEntry } from '~/types/award-archive'
 import type { BangumiSubject } from '~/types/catalog'
+import { animateMotion } from '~/utils/animate-motion'
 
 const { data: works, refresh: refreshWorks, error: catalogError, status: catalogStatus } = useWorkCatalog({ lazy: true, server: false })
 const catalogFetchedAt = useState<number>('work-catalog-summary-at', () => 0)
@@ -67,6 +68,10 @@ const identity = usePreviewIdentity()
 const { campaign, campaigns, selectedCampaignId, visibleCandidates: candidates, myNominations, myBallot, results } = awards
 const { notify } = useForum()
 const tab = ref('candidates')
+const tabRail = ref<HTMLDivElement | null>(null)
+const tabHighlight = ref<HTMLSpanElement | null>(null)
+const tabPanel = ref<HTMLDivElement | null>(null)
+const weightedBallotPanel = ref<HTMLDivElement | null>(null)
 const search = ref('')
 const selected = ref<string[]>([])
 const nominationDialog = ref<HTMLDialogElement | null>(null)
@@ -107,6 +112,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   activityRevision++
   coverUploadVersion++
+  panelAnimation?.cancel()
   if (clock) clearInterval(clock)
   document.removeEventListener('visibilitychange',refreshVisibleScores)
   window.removeEventListener('online',refreshVisibleScores)
@@ -139,6 +145,25 @@ const weighted = computed(() => campaign.value.votingRule === 'weighted-v1')
 const tieBreak = computed(() => awardVotingMode(campaign.value) === 'tie-break')
 const unresolvedTies = computed(() => findAwardTieGroups(results.value))
 const ended = computed(() => ['results', 'archived'].includes(campaign.value.phase))
+const showRankingTab = computed(() => campaign.value.phase === 'voting' || ended.value)
+const positionTabHighlight = useTabHighlight(tabRail, tabHighlight, tab)
+let panelAnimation: Animation | undefined
+
+watch(showRankingTab, (visible) => {
+  if (!visible && tab.value === 'ranking') tab.value = 'candidates'
+})
+watch(showRankingTab, () => positionTabHighlight(false), { flush: 'post' })
+
+watch(tab, (current) => {
+  panelAnimation?.cancel()
+  const panel = current === 'ballot' && weighted.value ? weightedBallotPanel.value : tabPanel.value
+  if (!panel?.firstElementChild) return
+  panelAnimation = animateMotion(panel, [
+    { opacity: 0, transform: 'translateY(6px)' },
+    { opacity: 1, transform: 'none' },
+  ], { duration: 160, easing: 'ease-out' })
+}, { flush: 'post' })
+
 const archived = computed(() => campaign.value.phase === 'archived')
 const resultById = computed(() => new Map(results.value.map((item) => [item.id, item])))
 const qualifiedCount = computed(() => results.value.filter((item) => item.votes > 0).length)
@@ -491,8 +516,8 @@ async function withdrawBallot() {
               <span class="award-candidate-total">{{ candidates.length }} 部{{ campaign.phase === 'nomination' ? '已提名作品（含待审核）' : '正式候选作品' }}</span>
             </div>
             <div class="award-board-toolbar">
-              <div class="award-tabs" role="group" aria-label="活动列表">
-                <button v-if="campaign.phase==='voting'||ended" :class="{active:tab==='ranking'}" :aria-pressed="tab==='ranking'" @click="tab='ranking'">实时排名</button>
+              <div ref="tabRail" class="award-tabs" role="group" aria-label="活动列表">
+                <button v-if="showRankingTab" :class="{active:tab==='ranking'}" :aria-pressed="tab==='ranking'" @click="tab='ranking'">实时排名</button>
                 <button
                   :class="{ active: tab === 'candidates' }"
                   :aria-pressed="tab === 'candidates'"
@@ -512,168 +537,176 @@ async function withdrawBallot() {
                 >
                   我的选票
                 </button>
+                <span ref="tabHighlight" class="award-tab-highlight" aria-hidden="true" />
               </div>
-              <label v-if="tab === 'candidates'||tab==='ranking'" class="award-search"
-                ><AppIcon name="search" :size="15" /><input
-                  v-model="search"
-                  placeholder="搜索候选作品"
-                  aria-label="搜索候选作品"
-              /></label>
+              <div class="award-search-slot">
+                <label v-if="tab === 'candidates' || tab === 'ranking'" class="award-search">
+                  <AppIcon name="search" :size="15" />
+                  <input v-model="search" placeholder="搜索候选作品" aria-label="搜索候选作品" />
+                </label>
+              </div>
             </div>
-            <template v-if="tab === 'candidates'"
-              ><div v-if="!availableCandidates.length" class="empty-state award-empty">
-                <span class="award-empty-spark"><DecorativeSpark /></span>
-                <h3>
-                  {{
-                    search
-                      ? '没有找到这部作品'
-                      : campaign.phase === 'draft'
-                        ? '下一届故事，正在准备中'
-                        : '第一份提名，也许就来自你'
-                  }}
-                </h3>
-                <p>
-                  {{
-                    search
-                      ? '换个关键词试试。'
-                      : campaign.phase === 'draft'
-                        ? '名额和时间由管理员确认后公布，先翻翻第一届的书单吧。'
-                        : '提交的提名会公开展示并署名，审核通过后进入正式投票名单。'
-                  }}
-                </p>
-                <button v-if="canNominate" class="button secondary" @click="openNomination()">
-                  提交一份提名<AppIcon name="plus" :size="15" /></button
-                ><NuxtLink v-else-if="campaign.phase === 'draft'" to="/ranking" class="button secondary"
-                  >回顾第一届书单<AppIcon name="arrowUpRight" :size="15"
-                /></NuxtLink>
-              </div>
-              <div v-else class="award-candidate-grid">
-                <article
-                  v-for="item in availableCandidates"
-                  :key="item.id"
-                  class="award-candidate-card"
-                  :class="{ chosen: selected.includes(item.id) && campaign.phase === 'voting' }"
-                >
-                  <div class="award-candidate-cover">
-                    <SafeImage
-                      v-if="item.coverRank"
-                      :src="coverUrl(item.coverRank)"
-                      :alt="`${item.title}封面`"
-                      loading="lazy"
-                    />
-                    <div v-else class="award-no-cover">
-                      <AppIcon name="book" :size="32" /><span>每一个故事，都有它的位置。</span>
-                    </div>
-                    <span class="award-nomination-count">{{ item.nominations.length }} 次提名</span>
-                  </div>
-                  <div class="award-candidate-copy">
-                    <span>{{ item.studio || '成员推荐' }}</span>
-                    <h3>{{ item.title }}</h3>
-                    <p>{{ item.nominations[0] ? nominationDisplayReason(item.nominations[0]) : '' }}</p>
-                    <p v-if="campaign.phase === 'voting' || ended" class="award-live-score">{{ tieBreak ? '原得分 ' : '' }}{{ resultById.get(item.id)?.votes || 0 }} {{ weighted ? '分' : '票' }}<span v-if="(resultById.get(item.id)?.votes||0)>0"> · 第 {{ resultById.get(item.id)?.rank }} 名</span><span v-if="isLocked(item.id) && !tieBreak"> · 首轮已保留</span><span v-if="tieBreak && campaign.tieBreakGroups?.some(group => group.candidateIds.includes(item.id))"> · 本轮加赛 {{ resultById.get(item.id)?.tieBreakScores?.find(score => score.round === campaign.votingRound)?.votes || 0 }} 票</span></p>
-                    <p v-if="item.nominations.some(n=>n.informationSource)" class="award-information-source">资料来源：{{ item.nominations.find(n=>n.informationSource)?.informationSource }}</p>
-                    <details class="award-public-details">
-                      <summary>提名人：{{ item.nominations.map(nominationDisplayName).join('、') }}</summary>
-                      <div v-for="n in item.nominations" :key="n.id"><strong>{{ nominationDisplayName(n) }}</strong> · {{ statusNames[n.status] }}<time>{{ formatNominationTime(n) }}<span> · 来源：{{ nominationDisplaySource(n) }}</span></time><p v-if="nominationDisplayReason(n)">{{ nominationDisplayReason(n) }}</p></div>
-                    </details>
-                    <AwardCandidateEditor v-if="canRepeatNominations" :candidate="item" :campaign-id="campaign.id" :catalog="works" @updated="refreshWorks()" />
-                    <details v-if="awards.recommendations.value.some((rec) => rec.candidateId === item.id)" class="award-public-details">
-                      <summary>查看署名推荐词（{{ awards.recommendations.value.filter((rec) => rec.candidateId === item.id).length }}）</summary>
-                      <div v-for="(rec, index) in awards.recommendations.value.filter((rec) => rec.candidateId === item.id)" :key="index"><strong>{{ rec.authorName }}</strong> · 第 {{ rec.round }} 轮<p>{{ rec.text }}</p></div>
-                    </details>
-                    <label v-if="campaign.phase === 'voting' && !weighted && !tieBreak" class="award-vote-choice"
-                      ><input
-                        type="checkbox"
-                        :checked="selected.includes(item.id)"
-                        :disabled="!canVote || isLocked(item.id)"
-                        :aria-label="`投票给${item.title}`"
-                        @change="toggleCandidate(item, $event)"
-                      /><span>{{ selected.includes(item.id) ? '已加入选票' : '选入我的选票' }}</span></label
-                    ><button
-                      v-else-if="canNominate"
-                      class="text-link"
-                      @click="openNomination(item.title, item.studio)"
-                    >
-                      我也想提名<AppIcon name="plus" :size="14" />
-                    </button>
-                  </div>
-                </article></div
-            ></template>
-            <AwardLiveRanking v-else-if="tab==='ranking'" :results="results" :candidates="candidates" :weighted="weighted" :ended="ended" :archived="campaign.phase==='archived'" :updated-at="awards.lastUpdated.value" :busy="liveRefreshing" :error="liveError" :query="search" :recommendations="campaign.edition >= 2 && ended ? awards.recommendations.value : []" @refresh="refreshScores" />
-            <template v-else-if="tab === 'mine'"
-              ><div v-if="!myNominations.length" class="empty-state">
-                <AppIcon name="pen" :size="28" />
-                <h3>让你的喜欢，被更多人看见</h3>
-                <p v-if="canRepeatNominations">超级管理员可重复提交作品提名，不受个人提名数量限制，提交后仍需审核。</p><p v-else>本届每人可提名 {{ campaign.nominationLimit }} 部作品，提交后由管理员审核。</p>
-                <button v-if="canNominate" class="button secondary" @click="openNomination()">
-                  写下第一份提名<AppIcon name="plus" :size="15" />
-                </button>
-              </div>
-              <div v-else class="award-my-nominations">
-                <article v-for="item in myNominations" :key="item.id">
-                  <div class="award-my-nomination-top">
-                    <h3>{{ item.title }}</h3>
-                    <span :class="['award-status', item.status]">{{ statusNames[item.status] }}</span>
-                  </div>
-                  <p>{{ nominationDisplayReason(item) }}</p>
-                  <p v-if="item.reviewNote" class="award-review-note">管理员反馈：{{ item.reviewNote }}</p>
-                  <div>
-                    <span>{{ formatNominationTime(item) }} · 来源：{{ nominationDisplaySource(item) }}</span
-                    ><button v-if="canNominate && item.status !== 'rejected'" @click="withdraw(item.id)">
-                      撤回提名</button
-                    ><button
-                      v-if="canNominate && item.status === 'rejected'"
-                      @click="openNomination(item.title, item.studio)"
-                    >
-                      修改后重新提名
-                    </button>
-                  </div>
-                </article>
-              </div></template
-            >
-            <template v-else-if="!weighted && !tieBreak"
-              ><div v-if="!myBallot" class="empty-state">
-                <AppIcon name="check" :size="28" />
-                <h3>你的这一票，还在等候</h3>
-                <p>
-                  {{
-                    campaign.phase === 'voting'
-                      ? '到候选名单选择喜欢的作品，再提交你的选票。'
-                      : '投票开放后，可以在这里查看已提交的选票。'
-                  }}
-                </p>
-                <button v-if="canVote" class="button secondary" @click="tab = 'candidates'">
-                  去选择作品<AppIcon name="arrowRight" :size="15" />
-                </button>
-              </div>
-              <div v-else class="award-ballot-receipt">
-                <div>
-                  <span class="award-ballot-check"><AppIcon name="check" :size="24" /></span>
-                  <h3>你的喜欢，已经收到。</h3>
-                  <p>
-                    共选择 {{ myBallot.candidateIds.length }} 部作品 ·
-                    {{ formatAwardTime(myBallot.updatedAt) }}
-                  </p>
-                </div>
-                <ul>
-                  <li v-for="id in myBallot.candidateIds" :key="id">
-                    <AppIcon name="book" :size="16" />{{
-                      candidates.find((item) => item.id === id)?.title || '候选作品'
+            <div ref="tabPanel" class="award-tab-panel">
+              <template v-if="tab === 'candidates'"
+                ><div v-if="!availableCandidates.length" class="empty-state award-empty">
+                  <span class="award-empty-spark"><DecorativeSpark /></span>
+                  <h3>
+                    {{
+                      search
+                        ? '没有找到这部作品'
+                        : campaign.phase === 'draft'
+                          ? '下一届故事，正在准备中'
+                          : '第一份提名，也许就来自你'
                     }}
-                  </li>
-                </ul>
-                <button v-if="canVote" class="text-link" @click="tab = 'candidates'">
-                  修改我的选票<AppIcon name="pen" :size="15" />
-                </button>
-                <p v-else class="award-small-note">本阶段选票已锁定，无法再修改。</p>
-              </div></template
-            >
+                  </h3>
+                  <p>
+                    {{
+                      search
+                        ? '换个关键词试试。'
+                        : campaign.phase === 'draft'
+                          ? '名额和时间由管理员确认后公布，先翻翻第一届的书单吧。'
+                          : '提交的提名会公开展示并署名，审核通过后进入正式投票名单。'
+                    }}
+                  </p>
+                  <button v-if="canNominate" class="button secondary" @click="openNomination()">
+                    提交一份提名<AppIcon name="plus" :size="15" /></button
+                  ><NuxtLink v-else-if="campaign.phase === 'draft'" to="/ranking" class="button secondary"
+                    >回顾第一届书单<AppIcon name="arrowUpRight" :size="15"
+                  /></NuxtLink>
+                </div>
+                <div v-else class="award-candidate-grid">
+                  <article
+                    v-for="item in availableCandidates"
+                    :key="item.id"
+                    class="award-candidate-card"
+                    :class="{ chosen: selected.includes(item.id) && campaign.phase === 'voting' }"
+                  >
+                    <div class="award-candidate-cover">
+                      <SafeImage
+                        v-if="item.coverRank"
+                        :src="coverUrl(item.coverRank)"
+                        :alt="`${item.title}封面`"
+                        loading="lazy"
+                      />
+                      <div v-else class="award-no-cover">
+                        <AppIcon name="book" :size="32" /><span>每一个故事，都有它的位置。</span>
+                      </div>
+                      <span class="award-nomination-count">{{ item.nominations.length }} 次提名</span>
+                    </div>
+                    <div class="award-candidate-copy">
+                      <span>{{ item.studio || '成员推荐' }}</span>
+                      <h3>{{ item.title }}</h3>
+                      <p>{{ item.nominations[0] ? nominationDisplayReason(item.nominations[0]) : '' }}</p>
+                      <p v-if="campaign.phase === 'voting' || ended" class="award-live-score">{{ tieBreak ? '原得分 ' : '' }}{{ resultById.get(item.id)?.votes || 0 }} {{ weighted ? '分' : '票' }}<span v-if="(resultById.get(item.id)?.votes||0)>0"> · 第 {{ resultById.get(item.id)?.rank }} 名</span><span v-if="isLocked(item.id) && !tieBreak"> · 首轮已保留</span><span v-if="tieBreak && campaign.tieBreakGroups?.some(group => group.candidateIds.includes(item.id))"> · 本轮加赛 {{ resultById.get(item.id)?.tieBreakScores?.find(score => score.round === campaign.votingRound)?.votes || 0 }} 票</span></p>
+                      <p v-if="item.nominations.some(n=>n.informationSource)" class="award-information-source">资料来源：{{ item.nominations.find(n=>n.informationSource)?.informationSource }}</p>
+                      <details class="award-public-details">
+                        <summary>提名人：{{ item.nominations.map(nominationDisplayName).join('、') }}</summary>
+                        <div v-for="n in item.nominations" :key="n.id"><strong>{{ nominationDisplayName(n) }}</strong> · {{ statusNames[n.status] }}<time>{{ formatNominationTime(n) }}<span> · 来源：{{ nominationDisplaySource(n) }}</span></time><p v-if="nominationDisplayReason(n)">{{ nominationDisplayReason(n) }}</p></div>
+                      </details>
+                      <AwardCandidateEditor v-if="canRepeatNominations" :candidate="item" :campaign-id="campaign.id" :catalog="works" @updated="refreshWorks()" />
+                      <details v-if="awards.recommendations.value.some((rec) => rec.candidateId === item.id)" class="award-public-details">
+                        <summary>查看署名推荐词（{{ awards.recommendations.value.filter((rec) => rec.candidateId === item.id).length }}）</summary>
+                        <div v-for="(rec, index) in awards.recommendations.value.filter((rec) => rec.candidateId === item.id)" :key="index"><strong>{{ rec.authorName }}</strong> · 第 {{ rec.round }} 轮<p>{{ rec.text }}</p></div>
+                      </details>
+                      <label v-if="campaign.phase === 'voting' && !weighted && !tieBreak" class="award-vote-choice"
+                        ><input
+                          type="checkbox"
+                          :checked="selected.includes(item.id)"
+                          :disabled="!canVote || isLocked(item.id)"
+                          :aria-label="`投票给${item.title}`"
+                          @change="toggleCandidate(item, $event)"
+                        /><span>{{ selected.includes(item.id) ? '已加入选票' : '选入我的选票' }}</span></label
+                      ><button
+                        v-else-if="canNominate"
+                        class="text-link"
+                        @click="openNomination(item.title, item.studio)"
+                      >
+                        我也想提名<AppIcon name="plus" :size="14" />
+                      </button>
+                    </div>
+                  </article></div
+              ></template>
+              <AwardLiveRanking v-else-if="tab==='ranking'" :results="results" :candidates="candidates" :weighted="weighted" :ended="ended" :archived="campaign.phase==='archived'" :updated-at="awards.lastUpdated.value" :busy="liveRefreshing" :error="liveError" :query="search" :recommendations="campaign.edition >= 2 && ended ? awards.recommendations.value : []" @refresh="refreshScores" />
+              <template v-else-if="tab === 'mine'"
+                ><div v-if="!myNominations.length" class="empty-state">
+                  <AppIcon name="pen" :size="28" />
+                  <h3>让你的喜欢，被更多人看见</h3>
+                  <p v-if="canRepeatNominations">超级管理员可重复提交作品提名，不受个人提名数量限制，提交后仍需审核。</p><p v-else>本届每人可提名 {{ campaign.nominationLimit }} 部作品，提交后由管理员审核。</p>
+                  <button v-if="canNominate" class="button secondary" @click="openNomination()">
+                    写下第一份提名<AppIcon name="plus" :size="15" />
+                  </button>
+                </div>
+                <div v-else class="award-my-nominations">
+                  <article v-for="item in myNominations" :key="item.id">
+                    <div class="award-my-nomination-top">
+                      <h3>{{ item.title }}</h3>
+                      <span :class="['award-status', item.status]">{{ statusNames[item.status] }}</span>
+                    </div>
+                    <p>{{ nominationDisplayReason(item) }}</p>
+                    <p v-if="item.reviewNote" class="award-review-note">管理员反馈：{{ item.reviewNote }}</p>
+                    <div>
+                      <span>{{ formatNominationTime(item) }} · 来源：{{ nominationDisplaySource(item) }}</span
+                      ><button v-if="canNominate && item.status !== 'rejected'" @click="withdraw(item.id)">
+                        撤回提名</button
+                      ><button
+                        v-if="canNominate && item.status === 'rejected'"
+                        @click="openNomination(item.title, item.studio)"
+                      >
+                        修改后重新提名
+                      </button>
+                    </div>
+                  </article>
+                </div></template
+              >
+              <template v-else-if="!weighted && !tieBreak"
+                ><div v-if="!myBallot" class="empty-state">
+                  <AppIcon name="check" :size="28" />
+                  <h3>你的这一票，还在等候</h3>
+                  <p>
+                    {{
+                      campaign.phase === 'voting'
+                        ? '到候选名单选择喜欢的作品，再提交你的选票。'
+                        : '投票开放后，可以在这里查看已提交的选票。'
+                    }}
+                  </p>
+                  <button v-if="canVote" class="button secondary" @click="tab = 'candidates'">
+                    去选择作品<AppIcon name="arrowRight" :size="15" />
+                  </button>
+                </div>
+                <div v-else class="award-ballot-receipt">
+                  <div>
+                    <span class="award-ballot-check"><AppIcon name="check" :size="24" /></span>
+                    <h3>你的喜欢，已经收到。</h3>
+                    <p>
+                      共选择 {{ myBallot.candidateIds.length }} 部作品 ·
+                      {{ formatAwardTime(myBallot.updatedAt) }}
+                    </p>
+                  </div>
+                  <ul>
+                    <li v-for="id in myBallot.candidateIds" :key="id">
+                      <AppIcon name="book" :size="16" />{{
+                        candidates.find((item) => item.id === id)?.title || '候选作品'
+                      }}
+                    </li>
+                  </ul>
+                  <button v-if="canVote" class="text-link" @click="tab = 'candidates'">
+                    修改我的选票<AppIcon name="pen" :size="15" />
+                  </button>
+                  <p v-else class="award-small-note">本阶段选票已锁定，无法再修改。</p>
+                </div></template
+              >
+            </div>
           </section>
-          <WeightedAwardBallot
+          <div
             v-if="weighted && !tieBreak && (campaign.phase === 'voting'||tab==='ballot')"
+            ref="weightedBallotPanel"
+            class="award-tab-panel"
+          >
+            <WeightedAwardBallot
               :key="campaign.id + ':' + (campaign.votingRound || 1)"
               :enabled="canVote && awards.votingCandidates.value.length > 0"
-          />
+            />
+          </div>
           <section
             v-if="campaign.phase === 'voting' && !weighted && !tieBreak"
             class="award-ballot-bar"

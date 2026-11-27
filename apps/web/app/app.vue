@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import type { RouteLocationNormalized } from 'vue-router'
+import { animateMotion } from '~/utils/animate-motion'
+
 const forum = useForum()
 const site=useSiteSettings(),inbox=useNotifications()
 const footerLinks = computed(() =>
@@ -19,7 +22,15 @@ await Promise.all([
   ...(import.meta.server?[auth.initialize()]:[]),
 ])
 const route = useRoute()
+const router = useRouter()
 const mobileOpen = ref(false)
+const mobileToggle = ref<HTMLButtonElement | null>(null)
+function closeMobileNav() {
+  if (!mobileOpen.value) return
+  mobileOpen.value = false
+  mobileToggle.value?.focus({ preventScroll: true })
+}
+
 let touchPress: { control: HTMLElement; pointerId: number } | null = null
 function releaseTouchPress(event?: PointerEvent) {
   if (!touchPress || (event && touchPress.pointerId !== event.pointerId)) return
@@ -38,13 +49,57 @@ const themeCookie=useCookie<'light'|'dark'>('czx-theme',{sameSite:'lax',maxAge:3
 const dark = ref(themeCookie.value==='dark')
 const booting=ref(true)
 const loadingIndicator = useLoadingIndicator({ throttle: 0, hideDelay: 0 })
-const { pending: pageRequestsPending } = usePageLoading()
+const { pending: pageRequestsPending, overlayVisible } = usePageLoading()
 const pageBusy = computed(() => pageRequestsPending.value ||
   (loadingIndicator.isLoading.value && !loadingIndicator.error.value))
 const pageLoading = ref(false)
 const screenLoading = computed(() => booting.value || pageLoading.value)
 const initialLoad = ref(true)
+const pageContent = ref<HTMLElement | null>(null)
+const pageExitOpacity = 0.8
+let pageFade: Animation | undefined
+let leavingPage: { destination: RouteLocationNormalized; animation: Animation } | undefined
+
+function cancelPageExit() {
+  leavingPage?.animation.cancel()
+  leavingPage = undefined
+}
+
 if (import.meta.client) {
+  const removeResolveGuard = router.beforeResolve((to, from) => {
+    if (to.path.replace(/\/$/, '') === from.path.replace(/\/$/, '')) return
+    const content = pageContent.value
+    const style = content ? getComputedStyle(content) : undefined
+    const opacity = Number(style?.opacity ?? '1')
+    const translate = style?.translate || 'none'
+    cancelPageExit()
+    if (overlayVisible.value || screenLoading.value) return
+
+    pageFade?.cancel()
+    // Run the exit while Nuxt prepares the destination.
+    const animation = animateMotion(content, [
+      { opacity, translate },
+      { opacity: Math.min(opacity, pageExitOpacity), translate: 'none' },
+    ], {
+      duration: 140,
+      easing: 'ease-out',
+      fill: 'forwards',
+    })
+    if (animation) leavingPage = { destination: to, animation }
+  })
+  const removeAfterHook = router.afterEach((to, _from, failure) => {
+    if (failure && leavingPage?.destination === to) cancelPageExit()
+  })
+  const removeErrorHook = router.onError((_error, to) => {
+    if (leavingPage?.destination === to) cancelPageExit()
+  })
+  onBeforeUnmount(() => {
+    removeResolveGuard()
+    removeAfterHook()
+    removeErrorHook()
+    cancelPageExit()
+  })
+
   watch(pageBusy, (busy, _, onCleanup) => {
     if (!busy || booting.value) {
       pageLoading.value = busy
@@ -54,8 +109,37 @@ if (import.meta.client) {
     onCleanup(() => window.clearTimeout(timer))
   }, { immediate: true })
   watch(screenLoading, (loading) => {
-    if (!loading) initialLoad.value = false
+    if (loading) overlayVisible.value = true
+    else initialLoad.value = false
   })
+
+  let pageChanged = false
+  let showedLoader = false
+  watch([() => route.path, pageBusy, pageRequestsPending, overlayVisible], ([path, busy, pending, covered], [previousPath]) => {
+    if (path !== previousPath) pageChanged = !booting.value
+    if (covered) {
+      showedLoader = true
+      cancelPageExit()
+      pageFade?.cancel()
+      return
+    }
+
+    if (pageChanged && !pending && (!leavingPage || leavingPage.destination.path === path)) {
+      cancelPageExit()
+      pageFade?.cancel()
+      if (!showedLoader) {
+        pageFade = animateMotion(pageContent.value, [
+          { opacity: 0.45, translate: '0 var(--page-enter-offset)' },
+          { opacity: 1, translate: 'none' },
+        ], {
+          duration: 550,
+          easing: 'ease',
+        })
+      }
+      pageChanged = false
+    }
+    if (!busy) showedLoader = false
+  }, { flush: 'post' })
 }
 const headerScrolled = ref(false)
 const searchInput = ref<HTMLInputElement | null>(null)
@@ -69,7 +153,10 @@ onMounted(() => {
   updateHeaderScroll()
   window.addEventListener('scroll', updateHeaderScroll, { passive: true })
 })
-onBeforeUnmount(() => window.removeEventListener('scroll', updateHeaderScroll))
+onBeforeUnmount(() => {
+  window.removeEventListener('scroll', updateHeaderScroll)
+  pageFade?.cancel()
+})
 
 onMounted(async () => {
   dark.value=document.documentElement.dataset.theme==='dark'
@@ -96,11 +183,11 @@ async function search() {
   category.value = '全部'
   searchExpanded.value = false
   await navigateTo('/')
-  nextTick(() => document.getElementById('discussions')?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+  nextTick(() => document.getElementById('discussions')?.scrollIntoView({ block: 'start' }))
 }
 function openSearch() {
   searchExpanded.value = true
-  nextTick(() => searchInput.value?.focus())
+  nextTick(() => searchInput.value?.focus({ preventScroll: true }))
 }
 function resetFeed() { query.value = ''; category.value = '全部' }
 </script>
@@ -113,14 +200,14 @@ function resetFeed() { query.value = ''; category.value = '全部' }
     @pointercancel.passive="releaseTouchPress"
     @lostpointercapture.passive="releaseTouchPress"
   >
-    <Transition name="app-loading">
+    <Transition name="app-loading" @after-leave="overlayVisible = screenLoading">
       <AppLoading v-if="screenLoading" :initial="initialLoad" />
     </Transition>
     <SiteBackground />
     <a class="skip-link" href="#main-content">跳转到正文</a>
     <LiquidGlass as="header" class="site-header" :class="{ 'is-scrolled': headerScrolled }" :radius="30" :scale="24" :bevel-depth="12" :aberration="1.2" :tint="0.64" :frost="0.6">
       <div class="header-inner">
-        <button class="icon-button mobile-toggle" :aria-expanded="mobileOpen" aria-controls="community-nav" aria-label="展开社区导航" @click="mobileOpen = !mobileOpen"><AppIcon :name="mobileOpen ? 'close' : 'menu'" /></button>
+        <button ref="mobileToggle" class="icon-button mobile-toggle" :aria-expanded="mobileOpen" aria-controls="community-nav" aria-label="展开社区导航" @click="mobileOpen = !mobileOpen" @keydown.esc="closeMobileNav"><AppIcon :name="mobileOpen ? 'close' : 'menu'" /></button>
         <NuxtLink to="/" class="brand" aria-label="澄之响首页" @click="resetFeed"><ClubMark /><span class="brand-name">澄之响<span class="brand-english">CHENG ZHI XIANG</span></span><span class="brand-divider"></span><span class="brand-school">南京工程学院<br>视觉小说同好会</span></NuxtLink>
         <nav class="top-nav" aria-label="主导航">
           <NuxtLink to="/" :class="{ active: activeSection === 'home' }" @click="resetFeed">社区首页</NuxtLink>
@@ -137,7 +224,7 @@ function resetFeed() { query.value = ''; category.value = '全部' }
     <div v-if="!booting&&auth.ready.value&&forum.feedLoaded.value&&!forum.online.value" class="service-notice" role="status">社区服务暂时不可用，部分内容可能尚未更新。<button @click="forum.loadFeed()">重试连接</button></div>
 
     <div class="layout shell">
-      <aside id="community-nav" class="left-sidebar" :class="{ 'mobile-open': mobileOpen }" aria-label="社区导航">
+      <aside id="community-nav" class="left-sidebar" :class="{ 'mobile-open': mobileOpen }" aria-label="社区导航" @keydown.esc="closeMobileNav">
         <div class="sidebar-section">
           <p class="sidebar-caption">一起，把故事继续。</p>
           <NuxtLink to="/" class="sidebar-link" :class="{ selected: activeSection === 'home' && !route.query.saved }" @click="resetFeed"><AppIcon name="home" /><span>社区广场</span><span class="nav-dot"></span></NuxtLink>
@@ -173,7 +260,14 @@ function resetFeed() { query.value = ''; category.value = '全部' }
         </div>
       </aside>
 
-      <main id="main-content" class="page-content" :aria-busy="booting || pageBusy"><NuxtPage /></main>
+      <main
+        id="main-content"
+        ref="pageContent"
+        class="page-content"
+        :aria-busy="booting || pageBusy"
+      >
+        <NuxtPage />
+      </main>
     </div>
 
     <footer class="site-footer shell">
@@ -200,6 +294,14 @@ function resetFeed() { query.value = ''; category.value = '全部' }
 <style scoped>.service-notice{padding:.6rem 1rem;font-size:.65rem;text-align:center;background:var(--hero);color:var(--subtle)}.service-notice button{color:var(--orange);margin-left:.8rem}</style>
 
 <style scoped>
+.page-content {
+  --page-enter-offset: 14px;
+}
+@media (max-width: 54.6875rem) {
+  .page-content {
+    --page-enter-offset: 8px;
+  }
+}
 .footer-club-link {
   display: inline-flex;
   align-items: center;

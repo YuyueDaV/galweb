@@ -1,5 +1,6 @@
 export function usePageLoading() {
   const requests = useState('foreground-page-requests', () => 0)
+  const overlayVisible = useState('page-loading-overlay-visible', () => true)
   let active = 0
   let disposed = false
 
@@ -24,5 +25,5 @@ export function usePageLoading() {
     }
   }
 
-  return { pending: computed(() => requests.value > 0), track }
+  return { pending: computed(() => requests.value > 0), overlayVisible, track }
 }
