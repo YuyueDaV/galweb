@@ -336,5 +336,19 @@ async function copyGroup() {
   .club-group-number > strong {
     font-size: 1rem;
   }
+  .club-promotion--compact h2 {
+    font-size: 1.25rem;
+    line-height: 1.45;
+  }
+  .club-promotion--compact .eyebrow {
+    font-size: 0.625rem;
+  }
+  .club-promotion--compact :is(.club-promotion-description, .club-promotion-actions .button) {
+    font-size: 0.875rem;
+    line-height: 1.6;
+  }
+  .club-promotion--compact :is(.club-group-number > span, .club-promotion-hint, .club-copy-feedback) {
+    font-size: 0.8125rem;
+  }
 }
 </style>

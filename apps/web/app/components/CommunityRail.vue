@@ -17,3 +17,27 @@ onBeforeUnmount(()=>{clearInterval(timer);window.removeEventListener('focus',ref
     <div class="rail-note"><AppIcon name="quote" :size="25" /><p>有些故事，<br>有人一起喜欢就很好。</p><span>WORDS FROM OUR LITTLE CLUB</span></div>
   </aside>
 </template>
+
+<style scoped>
+@media (max-width: 600px) {
+  .welcome-card .small-kicker {
+    font-size: 0.75rem;
+  }
+  .welcome-card > p,
+  .welcome-card .button.primary {
+    font-size: 0.875rem;
+    line-height: 1.6;
+  }
+  .reading-card .rail-heading h2,
+  .reading-item strong {
+    font-size: 1rem;
+    line-height: 1.5;
+  }
+  .reading-item span,
+  .reading-item small {
+    color: var(--subtle);
+    font-size: 0.8125rem;
+    line-height: 1.5;
+  }
+}
+</style>

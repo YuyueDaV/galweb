@@ -248,4 +248,94 @@ useSeoMeta({ title:()=>settings.value.title+' · 澄之响',description:()=>sett
 .feed-skeleton-row:nth-child(3) .feed-skeleton-excerpt {
   width: 72%;
 }
+
+@media (max-width: 600px) {
+  .home-hero {
+    min-height: 0;
+  }
+  .hero-copy {
+    padding: 1.375rem clamp(1rem, 5vw, 1.5rem);
+  }
+  .hero-copy h1 {
+    margin-block: 0.75rem;
+    font-size: clamp(1.875rem, 8.25vw, 2.25rem);
+    line-height: 1.3;
+    white-space: normal;
+  }
+  .hero-kicker {
+    font-size: 0.625rem;
+    line-height: 1.5;
+  }
+  .hero-description {
+    max-width: 24em;
+    font-size: 0.875rem;
+    line-height: 1.65;
+    overflow-wrap: anywhere;
+  }
+  .hero-art::after {
+    background: linear-gradient(
+      90deg,
+      var(--hero) 35%,
+      color-mix(in srgb, var(--hero) 70%, transparent) 75%,
+      transparent
+    );
+  }
+  .hero-links {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, max-content));
+    gap: 0.375rem 1rem;
+    margin-top: 1rem;
+  }
+  .hero-links .hero-button {
+    justify-self: start;
+    grid-column: 1 / -1;
+  }
+  .hero-about {
+    min-height: 2.75rem;
+  }
+  .hero-caption {
+    margin-top: 0.75rem;
+    color: var(--subtle);
+    text-wrap: balance;
+  }
+  .home-intro-line {
+    color: var(--subtle);
+  }
+  .feed-section .section-heading {
+    gap: 0.5rem;
+  }
+  .feed-section .section-heading h2 {
+    font-size: clamp(1.375rem, 6vw, 1.625rem);
+    line-height: 1.4;
+  }
+  .feed-section .section-heading .eyebrow {
+    font-size: 0.625rem;
+  }
+  .feed-section .write-link {
+    padding-inline: 0.55rem;
+  }
+  .feed-tabs button:not(.active),
+  .feed-end {
+    color: var(--subtle);
+  }
+  .active-filters,
+  .active-filters > button,
+  .feed-end {
+    font-size: 0.8125rem;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+  }
+  .feed-section :is(.load-more, .empty-state p, .empty-state .button),
+  .awards-banner p {
+    font-size: 0.875rem;
+    line-height: 1.6;
+  }
+  .awards-banner h2 {
+    font-size: 1.25rem;
+    line-height: 1.45;
+  }
+  .awards-banner .small-kicker {
+    font-size: 0.625rem;
+  }
+}
 </style>
