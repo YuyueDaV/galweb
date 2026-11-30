@@ -13,11 +13,14 @@ useSeoMeta({ title: '关于澄之响 · 南京工程学院视觉小说同好会'
       <p v-if="supplementalJoinInfo" class="entry-copy">{{ supplementalJoinInfo }}</p>
       <p v-if="settings.contact">联系方式：{{ settings.contact }}</p>
     </section>
-    <NuxtLink to="/community" class="text-link about-community-link">看看我们的活动与相册</NuxtLink>
+    <nav class="about-site-links" aria-label="了解澄之响">
+      <NuxtLink to="/community" class="text-link">看看我们的活动与相册</NuxtLink>
+      <NuxtLink to="/changelog" class="text-link">更新日志</NuxtLink>
+    </nav>
     <p class="page-footnote">澄之响视觉小说同好会 · 非学校官方网站。</p>
   </div>
 </template>
 
 <style scoped>.about-club-logo { display: block; width: 6.5rem; height: auto; object-fit: contain; margin-bottom: 1.5rem; }
-.about-community-link { margin-top: 1rem; }
+.about-site-links { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; margin-top: 1rem; }
 </style>
