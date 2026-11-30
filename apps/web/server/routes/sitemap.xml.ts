@@ -9,7 +9,7 @@ export default defineEventHandler(async (event) => {
     ? { 'x-czx-proxy-secret': config.apiProxySecret }
     : {}
   const options = { headers }
-  const urls = ['/', '/works', '/ranking', '/awards', '/about', '/community', '/tiers']
+  const urls = ['/', '/works', '/ranking', '/awards', '/about', '/changelog', '/community', '/tiers']
   const first = await $fetch<{ items: { id: string }[]; total: number }>(
     config.apiBase + '/api/posts?limit=100&page=1',
     options,

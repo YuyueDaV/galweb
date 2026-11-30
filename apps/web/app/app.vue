@@ -284,7 +284,7 @@ function resetFeed() { query.value = ''; category.value = '全部' }
         </ul>
       </nav>
       <span><span class="footer-mark"><DecorativeSpark /></span> 澄之响 <span class="footer-separator">/</span> 南京工程学院视觉小说同好会</span>
-      <span><NuxtLink to="/about#join-club" class="footer-club-link">加入 QQ 群<AppIcon name="arrowUpRight" :size="12" /></NuxtLink>故事有终章，热爱有回响。<span class="footer-year">© {{ new Date().getFullYear() }}</span></span>
+      <span><NuxtLink to="/about#join-club" class="footer-club-link">加入 QQ 群<AppIcon name="arrowUpRight" :size="12" /></NuxtLink><NuxtLink to="/changelog" class="footer-changelog-link">更新日志</NuxtLink>故事有终章，热爱有回响。<span class="footer-year">© {{ new Date().getFullYear() }}</span></span>
     </footer>
     <ForumDialogs />
     <OAuthResultNotice />
@@ -307,6 +307,14 @@ function resetFeed() { query.value = ''; category.value = '全部' }
   align-items: center;
   gap: 0.3rem;
   color: var(--orange);
+}
+.footer-changelog-link {
+  color: var(--subtle);
+  white-space: nowrap;
+}
+.footer-changelog-link:hover,
+.footer-changelog-link:focus-visible {
+  color: var(--orange-hover);
 }
 .site-footer:has(.footer-friends) {
   flex-wrap: wrap;
