@@ -9,6 +9,7 @@ import type {
   AwardPublicRecommendation,
   AwardAdminBallot,
 } from '~/types/awards'
+import type { AwardVoteReport } from '~/utils/award-vote-export'
 import { loveChoices, collectAwardCandidates, awardVotingCandidates } from '~/utils/awards'
 const fallback: AwardCampaign = {
   id: 'orange-awards-2',
@@ -211,6 +212,13 @@ export function useAwards() {
       mutate(adminRoot() + '/transitions', { phase, version: campaign.value.version }),
     startRunoff: () => mutate(adminRoot() + '/runoff', { version: campaign.value.version }),
     startTieBreak: () => mutate(adminRoot() + '/tie-break', { version: campaign.value.version }),
+    async fetchVoteReport(id: string): Promise<AwardVoteReport> {
+      const report = await auth.request<Omit<AwardVoteReport, 'ballots'> & { ballots?: AwardAdminBallot[] }>(
+        '/award-campaigns/' + encodeURIComponent(id),
+      )
+      if (!Array.isArray(report.ballots)) throw new Error('请使用管理员账号导出投票统计。')
+      return { ...report, ballots: report.ballots }
+    },
     submitNomination: (
       title: string,
       studio: string,
@@ -221,6 +229,8 @@ export function useAwards() {
       mutate(root() + '/nominations/' + id, { status: 'withdrawn' }, 'PATCH'),
     reviewNomination: (id: string, status: 'approved' | 'rejected', note: string) =>
       mutate(root() + '/nominations/' + id, { status, note }, 'PATCH'),
+    reviewRecommendation: (input: { round: number; ballotId: string; candidateId: string; text: string; valid: boolean }) =>
+      mutate(adminRoot() + '/recommendations', { ...input, version: campaign.value.version }, 'PATCH'),
     editNominationDetails: (input: {
       entries: {
         id: string

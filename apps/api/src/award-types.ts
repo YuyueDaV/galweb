@@ -105,6 +105,7 @@ export interface AwardBallot {
   loveId?: string | null
   likeIds?: string[]
   recommendations?: { candidateId: string; text: string }[]
+  invalidRecommendationIds?: string[]
   id: string
   campaignId: string
   accountId: string

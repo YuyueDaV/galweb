@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ballotRules, loveChoices, validateWeightedBallot } from '~/utils/awards'
+import { ballotRules, isAwardRecommendationValid, loveChoices, validateWeightedBallot } from '~/utils/awards'
 const props = defineProps<{ enabled: boolean }>()
 const awards = useAwards(),
   { notify } = useForum()
@@ -21,6 +21,11 @@ const payload = computed(() => ({
     texts.value[candidateId]?.trim() ? [{ candidateId, text: texts.value[candidateId]!.trim() }] : [],
   ),
 }))
+const isValidRecommendation = (candidateId: string) =>
+  isAwardRecommendationValid(awards.myBallot.value, candidateId)
+const effectiveRecommendationCount = computed(
+  () => payload.value.recommendations.filter(({ candidateId }) => isValidRecommendation(candidateId)).length,
+)
 function restore(empty = false) {
   const ballot = empty ? null : awards.myBallot.value
   const oldLoves = ballot ? loveChoices({ loveId: ballot.loveId || null, loveIds: ballot.loveIds }) : []
@@ -30,11 +35,11 @@ function restore(empty = false) {
   error.value = ''
 }
 watch(
-  () => awards.myBallot.value,
+  [() => awards.myBallot.value?.id, () => awards.myBallot.value?.version],
   () => {
     if (!keepLoginDraft.value) restore()
   },
-  { immediate: true, deep: true },
+  { immediate: true },
 )
 watch(
   () => auth.loginNotice.value,
@@ -131,7 +136,7 @@ async function withdraw() {
           </select></label
         >
         <p>
-          推荐词选填，仅限自己投票的作品；每个作品最多一份，每份额外加
+          推荐词选填，仅限自己投票的作品；每个作品最多一份，每份有效推荐词额外加
           {{ rules.recommendationPoints }} 分，每人最多
           {{ rules.recommendationLimit }} 份。提名阶段的说明不参与加分。
         </p>
@@ -142,13 +147,16 @@ async function withdraw() {
             rows="3"
             placeholder="说说你为什么推荐它，最多 600 字。"
           ></textarea>
+          <small v-if="!isValidRecommendation(id)"
+            >此作品的推荐词已被标记无效，恢复有效后可计分并公开展示。</small
+          >
         </label>
         <p class="ballot-score">
           本次合计
           {{
             loves.filter(Boolean).length * rules.lovePoints +
             likes.filter(Boolean).length * rules.likePoints +
-            payload.recommendations.length * rules.recommendationPoints
+            effectiveRecommendationCount * rules.recommendationPoints
           }}
           分
         </p>

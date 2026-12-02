@@ -165,6 +165,10 @@ export function combineAwardTieBreakResults(
   }
   return previous.map((item) => updated.get(item.id) || item).sort((a, b) => a.rank - b.rank)
 }
+export function isAwardRecommendationValid(ballot: AwardBallot | null, candidateId: string) {
+  return !ballot?.invalidRecommendationIds?.includes(candidateId)
+}
+
 export function validateWeightedBallot(
   input: WeightedBallotInput,
   candidates: AwardCandidate[],
@@ -340,6 +344,7 @@ export function tallyAwardResults(
         breakdown.get(id)!.likeVotes++
       }
       for (const rec of input.recommendations) {
+        if (!isAwardRecommendationValid(ballot, rec.candidateId)) continue
         counts.set(rec.candidateId, counts.get(rec.candidateId)! + rules.recommendationPoints)
         breakdown.get(rec.candidateId)!.recommendationCount++
       }

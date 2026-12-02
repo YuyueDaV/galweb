@@ -15,6 +15,7 @@ import {
   loveChoices,
   normalizeCampaign,
   normalizeCampaignConfirmation,
+  isAwardRecommendationValid,
   validateWeightedBallot,
   collectAwardCandidates,
   validateBallot,
@@ -314,11 +315,14 @@ export class Awards {
                 )
               )
                 return []
-              return (ballot.recommendations || []).map((item) => ({
-                ...item,
-                authorName: names.get(ballot.accountId) || '已注销用户',
-                round: ballot.round,
-              }))
+              return (ballot.recommendations || [])
+                .filter((item) => isAwardRecommendationValid(ballot, item.candidateId))
+                .map(({ candidateId, text }) => ({
+                  candidateId,
+                  text,
+                  authorName: names.get(ballot.accountId) || '已注销用户',
+                  round: ballot.round,
+                }))
             })
           : []
       const ballots: AwardAdminBallot[] = isStaff
@@ -1331,6 +1335,58 @@ export class Awards {
         )
     })
   }
+  async reviewRecommendation(
+    actor: Actor,
+    id: string,
+    input: { round: number; ballotId: string; candidateId: string; text: string; valid: boolean; version: number },
+  ) {
+    return this.mutate(actor, id, 'admin', async (campaign, tx, current) => {
+      if (campaign.version !== input.version) throw reject('活动已更新，请刷新后再处理推荐词。', 409)
+
+      const isCurrentRound = (campaign.votingRound || 1) === input.round
+      const stored = isCurrentRound ? undefined : await this.storedResults(id, tx)
+      const previous = stored?.rounds?.find((item) => item.round === input.round)
+      const mode = isCurrentRound ? awardVotingMode(campaign) : previous?.mode
+      if (campaign.votingRule !== 'weighted-v1' || mode === 'tie-break')
+        throw reject('本轮没有可审核的推荐词。', 404)
+
+      const row = isCurrentRound
+        ? (
+            await this.db.rows<Row<AwardBallot>>(
+              'SELECT data FROM award_ballots WHERE id=? AND campaign_id=?',
+              [input.ballotId, id],
+              tx,
+            )
+          )[0]
+        : undefined
+      const ballot = row ? decode(row.data) : previous?.ballots.find((item) => item.id === input.ballotId)
+      const recommendation = ballot?.candidateIds.includes(input.candidateId)
+        ? ballot.recommendations?.find((item) => item.candidateId === input.candidateId)
+        : undefined
+      if (!ballot || !recommendation) throw reject('推荐词已撤回或不存在，请刷新。', 404)
+      if (recommendation.text !== input.text) throw reject('推荐词已修改，请刷新后再处理。', 409)
+      if (isAwardRecommendationValid(ballot, input.candidateId) === input.valid) return
+
+      const invalidIds = new Set(ballot.invalidRecommendationIds)
+      if (input.valid) invalidIds.delete(input.candidateId)
+      else invalidIds.add(input.candidateId)
+      ballot.invalidRecommendationIds = invalidIds.size ? [...invalidIds] : undefined
+      if (stored) {
+        // Closed rounds and published results retain their score snapshots.
+        await this.db.execute('UPDATE award_results SET data=? WHERE campaign_id=?', [JSON.stringify(stored), id], tx)
+      } else {
+        await this.db.execute('UPDATE award_ballots SET data=? WHERE id=? AND campaign_id=?', [
+          JSON.stringify(ballot), input.ballotId, id,
+        ], tx)
+      }
+      await this.platform.audit(
+        current,
+        `第 ${input.round} 轮推荐词${input.valid ? '恢复有效' : '标记无效'}（选票 ${input.ballotId}，作品 ${input.candidateId}）`,
+        id,
+        tx,
+      )
+    })
+  }
   async vote(
     actor: Actor,
     id: string,
@@ -1371,12 +1427,14 @@ export class Awards {
               throw reject('选票作品与票种不一致。', 422)
           } else if (weighted) throw reject('本届使用原计票规则。', 422)
         }
+        const previous = existing ? decode(existing.data) : undefined
         const ballot: AwardBallot = {
-          id: existing ? decode(existing.data).id : randomUUID(),
+          id: previous?.id || randomUUID(),
           campaignId: id,
           accountId: actor.id,
           candidateIds: ids || [],
           ...(ids && !tieBreak && c.votingRule === 'weighted-v1' ? weighted : {}),
+          invalidRecommendationIds: previous?.invalidRecommendationIds,
           updatedAt: new Date().toISOString(),
         }
         await this.db.execute(
