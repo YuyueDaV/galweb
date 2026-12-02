@@ -66,6 +66,19 @@ export function businessControllers(db:Database,auth:Auth,platform:Platform,cook
   @Patch('admin/award-campaigns/:id/candidates/:candidateId/work') async linkCandidateWork(@Param('id') id:string,@Param('candidateId') candidateId:string,@Body() body:unknown,@Req() req:Request){return awards.linkCandidateWork(await actor(req,true),id,validate(z.uuid(),candidateId),validate(candidateLinkSchema,body))}
   @Post('admin/award-campaigns/:id/runoff') async runoff(@Param('id') id:string,@Body() body:unknown,@Req() req:Request){const p=validate(z.object({version:z.number().int().min(0)}).strict(),body);await awards.startRunoff(await actor(req,true),id,p.version);return {message:'二次投票已开启。'}}
   @Post('admin/award-campaigns/:id/tie-break') async tieBreak(@Param('id') id:string,@Body() body:unknown,@Req() req:Request){const p=validate(z.object({version:z.number().int().min(0)}).strict(),body);await awards.startTieBreak(await actor(req,true),id,p.version);return {message:'同票加赛已开启。'}}
+  @Patch('admin/award-campaigns/:id/recommendations') async reviewRecommendation(@Param('id') id: string, @Body() body: unknown, @Req() req: Request) {
+    const user = await actor(req, true)
+    const input = validate(z.object({
+      round: z.number().int().positive(),
+      ballotId: z.uuid(),
+      candidateId: z.uuid(),
+      text: z.string().min(1).max(600),
+      valid: z.boolean(),
+      version: z.number().int().min(0),
+    }).strict(), body)
+    await awards.reviewRecommendation(user, id, input)
+    return { message: input.valid ? '推荐词已恢复有效。' : '推荐词已标记无效。' }
+  }
   @Put('award-campaigns/:id/ballot') async vote(@Param('id') id:string,@Body() body:unknown,@Req() req:Request){const p=validate(z.object({candidateIds:z.array(z.string()).max(100).nullable(),weighted:z.object({loveIds:z.array(z.string()).max(10).optional(),loveId:z.string().nullable(),likeIds:z.array(z.string()).max(10),recommendations:z.array(z.object({candidateId:z.string(),text:z.string().trim().min(1).max(600)}).strict()).max(20)}).strict().optional(),version:z.number().int().min(0),round:z.number().int().min(1).default(1)}).strict(),body);const user=await actor(req,true);await auth.limit('award-vote',user.id,60,60000);await awards.vote(user,id,p.candidateIds,p.version,p.weighted,p.round);return {message:'选票已保存。'}}
  }
  class UploadGuard implements CanActivate {async canActivate(context:ExecutionContext){await actor(context.switchToHttp().getRequest(),true);return true}}

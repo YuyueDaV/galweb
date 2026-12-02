@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { AwardCampaign, AwardNomination, CampaignPhase } from '~/types/awards'
+import type { AwardAdminBallot, AwardCampaign, AwardNomination, CampaignPhase } from '~/types/awards'
 import type {Work} from '~/types/forum'
 import {
   DEFAULT_BALLOT_RULES,
@@ -16,6 +16,7 @@ import {
   fromAwardTimeInput,
   awardVotingMode,
   findAwardTieGroups,
+  isAwardRecommendationValid,
 } from '~/utils/awards'
 const awards = useAwards()
 const route = useRoute()
@@ -25,6 +26,8 @@ const { loginOpen, notify } = useForum()
 const busy = ref(false),
   deleteOpen = ref(false),
   deleteTitle = ref('')
+const exportingVotes = ref(false)
+const voteExportError = ref('')
 const deleteError = ref('')
 const deleteMatches = computed(
   () =>
@@ -339,6 +342,29 @@ function review(id: string, status: 'approved' | 'rejected') {
     status === 'approved' ? '提名已通过审核。' : '已退回提名并附上反馈。',
   )
 }
+function reviewRecommendation(ballot: AwardAdminBallot, candidateId: string, text: string) {
+  const valid = !isAwardRecommendationValid(ballot, candidateId)
+  return run(
+    () => awards.reviewRecommendation({ round: ballot.round, ballotId: ballot.id, candidateId, text, valid }),
+    valid ? '推荐词已恢复有效。' : '推荐词已标记无效。',
+  )
+}
+async function exportVotes() {
+  const id = selectedCampaignId.value
+  if (busy.value || exportingVotes.value || !id || id !== campaign.value.id) return
+  exportingVotes.value = true
+  voteExportError.value = ''
+  try {
+    const report = await awards.fetchVoteReport(id)
+    const { downloadAwardVoteReport } = await import('~/utils/award-vote-export')
+    await downloadAwardVoteReport(report)
+    notify('投票统计 Excel 已生成。')
+  } catch (cause) {
+    voteExportError.value = cause instanceof Error ? cause.message : '导出失败，请重试。'
+  } finally {
+    exportingVotes.value = false
+  }
+}
 </script>
 
 <template>
@@ -637,12 +663,52 @@ function review(id: string, status: 'approved' | 'rejected') {
         </div>
       </section>
       <section v-else-if="tab === 'votes'" class="award-admin-card award-data-panel">
-        <div class="award-admin-card-heading"><div><h2>投票与计分数据</h2><p>管理员可查看全部轮次选票、署名推荐词与操作记录；前台仅公开分数和推荐词作者。</p></div><button class="button secondary" @click="awards.initialize">刷新数据</button></div>
+        <div class="award-admin-card-heading award-vote-heading">
+          <div>
+            <h2>投票与计分数据</h2>
+            <p>展开选票即可审核推荐词。只有有效推荐词会公开展示；本轮加分实时调整，已锁定的分数和名次保留。</p>
+          </div>
+          <div class="award-vote-actions">
+            <button class="button secondary" type="button" :disabled="busy" @click="awards.initialize">刷新数据</button>
+            <button
+              class="button primary"
+              type="button"
+              :disabled="busy || exportingVotes || !selectedCampaignId || selectedCampaignId !== campaign.id"
+              @click="exportVotes"
+            >{{ exportingVotes ? '正在导出…' : '导出 Excel' }}</button>
+          </div>
+        </div>
+        <p v-if="voteExportError" class="form-error" role="alert">{{ voteExportError }}</p>
         <p v-if="campaign.phase === 'draft' || campaign.phase === 'nomination'">请先完成提名审核，再开放投票。候选名单来自本届审核通过的全部提名作品。</p>
         <div class="award-data-table"><table><thead><tr><th>作品</th><th>分数</th><th>状态</th></tr></thead><tbody><tr v-for="result in awards.results.value" :key="result.id"><td>{{ result.title }}</td><td>{{ result.votes }}</td><td>{{ campaign.lockedCandidateIds?.includes(result.id) ? '首轮保留' : result.votes > 0 ? '有效得分' : '尚未得分' }}</td></tr></tbody></table></div>
         <h3>全部选票 · {{ awards.ballots.value.length }} 条</h3>
         <p v-if="!awards.ballots.value.length">暂无选票记录。</p>
-        <details v-for="ballot in awards.ballots.value" :key="ballot.round + ':' + ballot.id" class="award-ballot-record"><summary>{{ ballot.accountName }} · 第 {{ ballot.round }} 轮{{ ballot.mode === 'tie-break' ? '同票加赛' : '' }} · {{ ballot.candidateIds.length ? ballot.candidateIds.length + ' 部作品' : '已撤回' }} · {{ formatAwardTime(ballot.updatedAt) }}</summary><p>账号编号：{{ ballot.accountId }}</p><p v-if="weightedRule && ballot.mode !== 'tie-break'">真爱票：{{ (ballot.loveIds || (ballot.loveId ? [ballot.loveId] : [])).map(workTitle).join('、') || '无' }}</p><p v-if="weightedRule && ballot.mode !== 'tie-break'">喜爱票：{{ (ballot.likeIds || []).map(workTitle).join('、') || '无' }}</p><p v-else>投票作品：{{ ballot.candidateIds.map(workTitle).join('、') || '无' }}</p><p v-for="rec in ballot.recommendations || []" :key="rec.candidateId">《{{ workTitle(rec.candidateId) }}》推荐词：{{ rec.text }}</p></details>
+        <details v-for="ballot in awards.ballots.value" :key="ballot.round + ':' + ballot.id" class="award-ballot-record">
+          <summary>{{ ballot.accountName }} · 第 {{ ballot.round }} 轮{{ ballot.mode === 'tie-break' ? '同票加赛' : '' }} · {{ ballot.candidateIds.length ? ballot.candidateIds.length + ' 部作品' : '已撤回' }} · {{ formatAwardTime(ballot.updatedAt) }}</summary>
+          <p>账号编号：{{ ballot.accountId }}</p>
+          <template v-if="weightedRule && ballot.mode !== 'tie-break'">
+            <p>真爱票：{{ (ballot.loveIds || (ballot.loveId ? [ballot.loveId] : [])).map(workTitle).join('、') || '无' }}</p>
+            <p>喜爱票：{{ (ballot.likeIds || []).map(workTitle).join('、') || '无' }}</p>
+            <section v-for="rec in ballot.recommendations || []" :key="rec.candidateId" class="recommendation-review">
+              <div class="recommendation-review-header">
+                <h4>《{{ workTitle(rec.candidateId) }}》推荐词</h4>
+                <span :class="{ 'is-invalid': !isAwardRecommendationValid(ballot, rec.candidateId) }">
+                  {{ isAwardRecommendationValid(ballot, rec.candidateId) ? '有效' : '已标记无效' }}
+                </span>
+                <button
+                  type="button"
+                  class="button secondary"
+                  :disabled="busy"
+                  @click="reviewRecommendation(ballot, rec.candidateId, rec.text)"
+                >
+                  {{ isAwardRecommendationValid(ballot, rec.candidateId) ? '标记无效' : '恢复有效' }}
+                </button>
+              </div>
+              <p>{{ rec.text }}</p>
+            </section>
+          </template>
+          <p v-else>投票作品：{{ ballot.candidateIds.map(workTitle).join('、') || '无' }}</p>
+        </details>
         <details class="award-ballot-record"><summary>全部管理与参与记录 · {{ audit.length }} 条</summary><ol><li v-for="entry in audit" :key="entry.id">{{ entry.actor }} · {{ entry.action }} · {{ formatAwardTime(entry.createdAt) }}</li></ol></details>
       </section>
       <dialog ref="detailsDialog" class="modal nomination-details-dialog" aria-labelledby="nomination-details-title" @cancel.prevent="closeNominationDetails">
@@ -764,6 +830,17 @@ function review(id: string, status: 'approved' | 'rejected') {
 </template>
 
 <style scoped>
+.award-vote-heading { flex-wrap: wrap; }
+.award-vote-heading > div:first-child { flex: 1 1 20rem; }
+.award-vote-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.award-vote-actions .button { min-height: 44px; font-size: 14px; }
+.recommendation-review { margin-top: .75rem; padding: .75rem; border: 1px solid var(--line); border-radius: .75rem; }
+.recommendation-review-header { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.recommendation-review-header h4 { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.recommendation-review-header span { padding: .15rem .5rem; border-radius: .375rem; background: var(--bg); color: var(--subtle); font-size: 13px; }
+.recommendation-review-header .is-invalid { background: var(--orange-soft); color: var(--ink); }
+.recommendation-review-header .button { margin-left: auto; min-height: 44px; font-size: 14px; }
+.recommendation-review p { margin-top: .5rem; white-space: pre-wrap; overflow-wrap: anywhere; }
 .award-tie-break-management { margin-block: 1rem; padding: 1rem; border: 1px solid var(--line); border-radius: .75rem; background: var(--orange-soft); }
 .award-tie-break-management > strong, .award-tie-break-management > p { font-size: max(14px, .7rem); line-height: 1.9; overflow-wrap: anywhere; }
 .award-tie-break-management > p { margin-block: .6rem; color: var(--subtle); }

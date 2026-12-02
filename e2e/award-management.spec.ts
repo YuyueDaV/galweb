@@ -122,6 +122,25 @@ test('管理员创建修改删除活动；自定义分值、互斥选票、推�
     await expect(visitor.locator('.weighted-ballot [role=status]')).toContainText('已提交')
     await visitor.reload()
     await expect(visitor.getByLabel(/真爱票 1/)).toHaveValue(first.candidateId)
+    await page.getByRole('button', { name: '投票数据', exact: true }).click()
+    const record = page.locator('.award-ballot-record').filter({ hasText: '投给真爱作品的额外推荐词。' })
+    await record.locator('summary').click()
+    await record.getByRole('button', { name: '标记无效', exact: true }).click()
+    await expect(record.getByText('已标记无效', { exact: true })).toBeVisible()
+    await expect(record.getByText('投给真爱作品的额外推荐词。', { exact: true })).toBeVisible()
+    const moderated = await (await member.request.get('/api/award-campaigns/' + id)).json()
+    expect(moderated.recommendations).toEqual([])
+    expect(moderated.results.find((r: { id: string }) => r.id === first.candidateId).votes).toBe(5)
+    const downloadReady = page.waitForEvent('download')
+    await page.getByRole('button', { name: '导出 Excel', exact: true }).click()
+    const download = await downloadReady
+    expect(download.suggestedFilename()).toMatch(new RegExp(`^十二橙器第${edition}届-投票统计-.*\\.xlsx$`))
+    await download.saveAs(test.info().outputPath('votes.xlsx'))
+    await visitor.reload()
+    await expect(visitor.locator('.ballot-score')).toContainText('7 分')
+    await record.getByRole('button', { name: '恢复有效', exact: true }).click()
+    await expect(record.getByRole('button', { name: '标记无效', exact: true })).toBeEnabled()
+    expect((await state()).recommendations).toHaveLength(1)
     expect(
       (
         await member.request.delete('/api/admin/award-campaigns/' + id, {
