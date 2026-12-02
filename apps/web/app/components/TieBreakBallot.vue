@@ -1,12 +1,17 @@
 <script setup lang="ts">
-import { validateTieBreakBallot } from '~/utils/awards'
+import { awardTieBreakVoteLimit, formatAwardTieBreakRanks, validateTieBreakBallot } from '~/utils/awards'
 
 defineProps<{ enabled: boolean }>()
 const awards = useAwards()
 const { notify } = useForum()
 const groups = computed(() => awards.campaign.value.tieBreakGroups || [])
-const choices = ref<Record<number, string>>({})
-const selected = computed(() => Object.values(choices.value).filter(Boolean))
+const choices = ref<Record<number, string | string[]>>({})
+const selected = computed(() => Object.values(choices.value).flat().filter(Boolean))
+const hasPool = computed(() => groups.value.some((group) => group.pooled))
+const poolChoices = (rank: number) => {
+  const value = choices.value[rank]
+  return Array.isArray(value) ? value : []
+}
 const busy = ref(false)
 const error = ref('')
 const title = (id: string) => awards.candidates.value.find((item) => item.id === id)?.title || '候选作品'
@@ -24,10 +29,10 @@ watch(
     ]),
   () => {
     choices.value = Object.fromEntries(
-      groups.value.map((group) => [
-        group.rank,
-        group.candidateIds.find((id) => awards.myBallot.value?.candidateIds.includes(id)) || '',
-      ]),
+      groups.value.map((group) => {
+        const saved = group.candidateIds.filter((id) => awards.myBallot.value?.candidateIds.includes(id))
+        return [group.rank, group.pooled ? saved : saved[0] || '']
+      }),
     )
     error.value = ''
   },
@@ -64,24 +69,51 @@ async function withdraw() {
 <template>
   <section id="award-tie-break" class="award-admin-card tie-break-ballot" aria-label="同票加赛选票">
     <h2>同票加赛 · 第 {{ awards.campaign.value.votingRound }} 轮</h2>
-    <p>
+    <p v-if="hasPool">
+      按各组标明的上限选择作品，每部最多投 1 票。合池按本轮得票分配原有名次，未合并的组单独计票。
+    </p>
+    <p v-else>
       每组每人最多选择一部作品，每票计 1
       票，可以对部分组弃权。加赛仅决定组内名次，其他名次与原始得分保留；仍同票的作品将继续加赛。
     </p>
     <form @submit.prevent="enabled && save()">
       <fieldset :disabled="busy || !enabled">
         <div v-for="group in groups" :key="group.rank" class="tie-break-group">
-          <label
-            >第 {{ group.rank }}–{{ group.rank + group.candidateIds.length - 1 }} 名加赛<select
-              v-model="choices[group.rank]"
-            >
-              <option value="">本组暂不投票</option>
-              <option v-for="id in group.candidateIds" :key="id" :value="id">{{ title(id) }}</option>
-            </select></label
+          <div
+            v-if="group.pooled"
+            class="tie-break-pool"
+            role="group"
+            :aria-label="formatAwardTieBreakRanks(group) + '合池加赛'"
           >
-          <p v-for="id in group.candidateIds" :key="id">
-            {{ title(id) }} <strong>{{ score(id) }} 票</strong>
-          </p>
+            <h3>{{ formatAwardTieBreakRanks(group) }}合池加赛</h3>
+            <p>
+              最多选择 {{ awardTieBreakVoteLimit(group) }} 部，已选 {{ poolChoices(group.rank).length }} 部。
+            </p>
+            <label v-for="id in group.candidateIds" :key="id" class="tie-break-pool-option">
+              <input
+                v-model="choices[group.rank]"
+                type="checkbox"
+                :value="id"
+                :disabled="
+                  !poolChoices(group.rank).includes(id) &&
+                  poolChoices(group.rank).length >= awardTieBreakVoteLimit(group)
+                "
+              />
+              <span>{{ title(id) }}</span>
+              <strong aria-hidden="true">{{ score(id) }} 票</strong>
+            </label>
+          </div>
+          <template v-else>
+            <label
+              >{{ formatAwardTieBreakRanks(group) }}加赛<select v-model="choices[group.rank]">
+                <option value="">本组暂不投票</option>
+                <option v-for="id in group.candidateIds" :key="id" :value="id">{{ title(id) }}</option>
+              </select></label
+            >
+            <p v-for="id in group.candidateIds" :key="id">
+              {{ title(id) }} <strong>{{ score(id) }} 票</strong>
+            </p>
+          </template>
         </div>
         <div class="tie-break-actions">
           <button v-if="awards.myBallot.value" type="button" class="button secondary" @click="withdraw">
@@ -149,6 +181,23 @@ async function withdraw() {
 .tie-break-group strong {
   flex-shrink: 0;
   color: var(--orange);
+}
+.tie-break-pool h3 {
+  font-size: 16px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.tie-break-group .tie-break-pool-option {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  min-height: 44px;
+  padding-block: 0.3rem;
+}
+.tie-break-pool-option input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--orange);
 }
 .tie-break-actions {
   display: flex;

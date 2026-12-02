@@ -774,7 +774,7 @@ async function withdrawBallot() {
                 <div>
                   <strong>为心中的作品投票</strong>
                   <p>
-                    <template v-if="tieBreak">同票加赛每组每人最多选择一部作品，每票计 1 票；只决定该组的位次，仍同票就继续加赛。</template><template v-else-if="weighted"
+                  <template v-if="tieBreak">每组按标明的上限选作品，每部最多投 1 票。加赛决定各组位次，仍同票就继续加赛。</template><template v-else-if="weighted"
                       >欢迎投票！真爱票最多 {{ rules.loveLimit }} 张、各 {{ rules.lovePoints }} 分，喜爱票最多
                       {{ rules.likeLimit }} 张、各
                       {{ rules.likePoints }} 分，作品不得重复；推荐词选填，每个已投作品最多一份，各额外加

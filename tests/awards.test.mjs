@@ -22,6 +22,10 @@ import {
   combineAwardTieBreakResults,
   validateTieBreakBallot,
   awardVotingCandidates,
+  planAwardTieBreakPool,
+  poolAwardTieGroups,
+  compactAwardTieBreakRanks,
+  formatAwardTieBreakRanks,
 } from '../apps/web/app/utils/awards.ts'
 
 test('同票加赛只重排组内名次，多组独立处理，零票未入选作品不进入加赛', () => {
@@ -67,6 +71,38 @@ test('同票加赛每组最多一票，重复同票可持续加赛，没有选�
   const resolved = combineAwardTieBreakResults(results, [{ id: 'b', votes: 1 }], findAwardTieGroups(results), 13)
   assert.deepEqual(resolved.map((item) => [item.id, item.rank]), [['b', 1], ['a', 2]])
   assert.deepEqual(findAwardTieGroups(resolved), [])
+})
+
+test('可配置合池票数，跨区间的并列和下一轮只使用池内名次', () => {
+  const original = [
+    ['a', 3, 1], ['b', 3, 1], ['c', 2, 3], ['d', 1, 4], ['e', 1, 4],
+  ].map(([id, votes, rank]) => ({ id, votes, rank }))
+  const ties = findAwardTieGroups(original)
+  const plan = planAwardTieBreakPool(ties, [1, 4])
+  assert.equal(formatAwardTieBreakRanks(plan), '第 1–2、4–5 名')
+  const input = { candidateIds: plan.candidateIds, rankSlots: plan.rankSlots, voteLimit: 2 }
+  assert.equal(poolAwardTieGroups(ties, { ...input, rankSlots: [1, 2, 3, 4] }), null)
+  assert.equal(poolAwardTieGroups(ties, { ...input, candidateIds: ['a', 'd', 'e'] }), null)
+  assert.equal(poolAwardTieGroups(ties, { ...input, candidateIds: ['a', 'a', 'b', 'd', 'e'] }), null)
+  const groups = poolAwardTieGroups(ties, input)
+  assert.equal(groups.length, 1)
+  assert.equal(validateTieBreakBallot(['a', 'd'], groups), '')
+  assert.match(validateTieBreakBallot(['a', 'd', 'e'], groups), /最多选择 2/)
+  assert.match(validateTieBreakBallot(['a', 'a'], groups), /只能获得你的一票/)
+  assert.match(validateTieBreakBallot(['a', 'c'], groups), /加赛名单/)
+
+  const round2 = compactAwardTieBreakRanks(combineAwardTieBreakResults(
+    original, [{ id: 'd', votes: 2 }, { id: 'a', votes: 1 }, { id: 'e', votes: 1 }], groups, 2,
+  ))
+  const remaining = findAwardTieGroups(round2)
+  assert.deepEqual(remaining, [{ rank: 2, candidateIds: ['a', 'e'], rankSlots: [2, 4] }])
+  assert.equal(round2.find((item) => item.id === 'c').rank, 3)
+  const final = compactAwardTieBreakRanks(combineAwardTieBreakResults(
+    round2, [{ id: 'e', votes: 1 }], remaining, 3,
+  ))
+  assert.deepEqual(final.map(({ id, rank, votes }) => [id, rank, votes]), [
+    ['d', 1, 1], ['e', 2, 1], ['c', 3, 2], ['a', 4, 3], ['b', 5, 3],
+  ])
 })
 
 const campaign = {

@@ -142,3 +142,130 @@ test('同票阻止公布，连续加赛直到名次唯一，每轮通知并保�
     await member.close()
   }
 })
+
+test('管理员选组合池并自定义票数，跨区间加赛只重排池内名次', async ({ page }) => {
+  const origin = 'http://127.0.0.1:3117'
+  const api = page.request
+  const signed = await api.post('/api/auth/login', {
+    headers: { Origin: origin },
+    data: { username: 'browser_tiebreak_editor', password: 'Isolated editor password 123!' },
+  })
+  expect(signed.ok()).toBeTruthy()
+  const headers = { Origin: origin, 'X-CSRF-Token': (await signed.json()).csrfToken }
+  const created = await api.post('/api/admin/award-campaigns', { headers, data: {} })
+  expect(created.ok()).toBeTruthy()
+  const campaign = await created.json()
+  const activity = '/api/award-campaigns/' + campaign.id
+  const admin = '/api/admin/award-campaigns/' + campaign.id
+  const state = async () => await (await api.get(activity)).json()
+  const advance = async (phase: string) => {
+    const { campaign: current } = await state()
+    expect(
+      (await api.post(admin + '/transitions', { headers, data: { phase, version: current.version } })).ok(),
+    ).toBeTruthy()
+  }
+  expect(
+    (
+      await api.patch(admin, {
+        headers,
+        data: {
+          ...campaign,
+          winnerCount: 5,
+          nominationLimit: 5,
+          voteLimit: 5,
+          ballotRules: {
+            loveLimit: 2,
+            likeLimit: 3,
+            lovePoints: 3,
+            likePoints: 1,
+            recommendationPoints: 1,
+            recommendationLimit: 1,
+          },
+        },
+      })
+    ).ok(),
+  ).toBeTruthy()
+  await advance('nomination')
+  const titles = ['甲', '乙', '丙', '丁', '戊'].map((name) => '合池作品' + name + Date.now().toString(36))
+  for (const title of titles) {
+    const submitted = await api.post(activity + '/nominations', {
+      headers,
+      data: { title, studio: '', reason: '' },
+    })
+    expect(submitted.ok()).toBeTruthy()
+    const nomination = await submitted.json()
+    expect(
+      (
+        await api.patch(activity + '/nominations/' + nomination.id, {
+          headers,
+          data: { status: 'approved', note: '' },
+        })
+      ).ok(),
+    ).toBeTruthy()
+  }
+  const nominations = (await state()).nominations as { title: string; candidateId: string }[]
+  const ids = titles.map((title) => nominations.find((item) => item.title === title)!.candidateId)
+  const [a, b, c, d] = ids as [string, string, string, string, string]
+  await advance('voting')
+  expect(
+    (
+      await api.put(activity + '/ballot', {
+        headers,
+        data: {
+          candidateIds: ids,
+          version: 0,
+          round: 1,
+          weighted: {
+            loveId: a,
+            loveIds: [a, b],
+            likeIds: ids.slice(2),
+            recommendations: [{ candidateId: c, text: '独立名次' }],
+          },
+        },
+      })
+    ).ok(),
+  ).toBeTruthy()
+
+  await page.goto('/admin/awards?campaign=' + campaign.id)
+  await page.getByRole('button', { name: '开启同票加赛', exact: true }).click()
+  const options = page.getByRole('group', { name: '合池设置（可选）' })
+  await options.getByRole('checkbox', { name: /第 1–2 名/ }).check()
+  await options.getByRole('checkbox', { name: /第 4–5 名/ }).check()
+  const limit = options.getByRole('spinbutton', { name: /池内每人最多可投/ })
+  await limit.fill('5')
+  const confirm = page.getByRole('button', { name: '确认开启同票加赛', exact: true })
+  await expect(confirm).toBeDisabled()
+  await limit.fill('2')
+  await confirm.click()
+  await expect(page.locator('.award-runoff-management')).toContainText('第 2 轮 · 同票加赛')
+
+  const next = await state()
+  expect(next.campaign.tieBreakGroups).toMatchObject([
+    { rankSlots: [1, 2, 4, 5], voteLimit: 2, pooled: true },
+  ])
+  expect(next.rounds[0].ballots[0].candidateIds).toEqual(ids)
+  const tooMany = await api.put(activity + '/ballot', {
+    headers,
+    data: { candidateIds: [a, b, d], version: 0, round: 2 },
+  })
+  expect(tooMany.status()).toBe(422)
+  expect((await tooMany.json()).message).toMatch(/最多选择 2/)
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/awards?campaign=' + campaign.id)
+  const pool = page.getByRole('group', { name: '第 1–2、4–5 名合池加赛', exact: true })
+  await expect(pool.getByRole('checkbox')).toHaveCount(4)
+  await pool.getByRole('checkbox', { name: titles[0], exact: true }).check()
+  await pool.getByRole('checkbox', { name: titles[3], exact: true }).check()
+  await expect(pool.getByRole('checkbox', { name: titles[1], exact: true })).toBeDisabled()
+  await page.getByRole('button', { name: '提交加赛选票', exact: true }).click()
+  await expect(page.getByRole('region', { name: '同票加赛选票' }).getByRole('status')).toContainText('已提交')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy()
+  const afterVote = await state()
+  expect(afterVote.results.find((item: { id: string }) => item.id === c)).toMatchObject({ rank: 3, votes: 2 })
+  expect(afterVote.results.find((item: { id: string }) => item.id === d)).toMatchObject({
+    rank: 1,
+    votes: 1,
+    tieBreakScores: [{ round: 2, votes: 1 }],
+  })
+})

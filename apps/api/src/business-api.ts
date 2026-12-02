@@ -46,11 +46,21 @@ export function businessControllers(db:Database,auth:Auth,platform:Platform,cook
   @Patch('admin/replies/:id') async moderate(@Param('id') id:string,@Body() body:unknown,@Req() req:Request){return forum.moderateReply(await actor(req,true),id,validate(z.object({status:z.enum(['published','hidden','deleted'])}).strict(),body).status)}
  }
  const phase=z.enum(['draft','nomination','voting','results','archived'])
+ const tieBreakIds = z.array(z.string().min(1).max(128)).min(2).max(10000)
+ const rankSlots = z.array(z.number().int().positive()).min(2).max(10000)
+ const poolVoteLimit = z.number().int().min(1).max(100)
+ const tieBreakGroup = z.object({
+   rank: z.number().int().positive(),
+   candidateIds: tieBreakIds,
+   rankSlots: rankSlots.optional(),
+   pooled: z.literal(true).optional(),
+   voteLimit: poolVoteLimit.optional(),
+ }).strict()
  @Controller('api') class AwardsController{
   @Get('award-campaigns') campaigns(){return awards.campaigns()}
   @Get('award-campaigns/:id') async state(@Param('id') id:string,@Req() req:Request){return awards.state(id,await optional(req))}
   @Post('admin/award-campaigns') async create(@Body() body:unknown,@Req() req:Request){const p=validate(z.object({edition:z.number().int().min(1).max(99).optional()}).strict(),body??{});return awards.create(await actor(req,true),p)}
-  @Patch('admin/award-campaigns/:id') async settings(@Param('id') id:string,@Body() body:unknown,@Req() req:Request){const nullable=z.string().datetime({offset:true}).nullable();const p=validate(z.object({id:z.string(),edition:z.number().int(),votingRound:z.number().int().min(1).optional(),votingMode:z.enum(['standard','supplementary','tie-break']).optional(),tieBreakGroups:z.array(z.object({rank:z.number().int().positive(),candidateIds:z.array(z.string()).min(2).max(10000)}).strict()).max(5000).optional(),lockedCandidateIds:z.array(z.string()).max(10000).optional(),title:z.string().trim().min(1).max(80),phase,votingRule:z.enum(['legacy','weighted-v1']).optional(),ballotRules:z.object({loveLimit:z.number().int().min(0).max(10),likeLimit:z.number().int().min(0).max(10),lovePoints:z.number().int().min(0).max(100),likePoints:z.number().int().min(0).max(100),recommendationPoints:z.number().int().min(0).max(100),recommendationLimit:z.number().int().min(0).max(20)}).strict().optional(),nominationLimit:z.number().int().min(1).max(100),voteLimit:z.number().int().min(1).max(100),winnerCount:z.number().int().min(1).max(100),nominationStart:nullable,nominationEnd:nullable,votingStart:nullable,votingEnd:nullable,createdAt:z.string(),version:z.number().int().min(0)}).strict(),body);await awards.settings(await actor(req,true),id,p);return {message:'设置已保存。'}}
+  @Patch('admin/award-campaigns/:id') async settings(@Param('id') id:string,@Body() body:unknown,@Req() req:Request){const nullable=z.string().datetime({offset:true}).nullable();const p=validate(z.object({id:z.string(),edition:z.number().int(),votingRound:z.number().int().min(1).optional(),votingMode:z.enum(['standard','supplementary','tie-break']).optional(),tieBreakGroups:z.array(tieBreakGroup).max(5000).optional(),lockedCandidateIds:z.array(z.string()).max(10000).optional(),title:z.string().trim().min(1).max(80),phase,votingRule:z.enum(['legacy','weighted-v1']).optional(),ballotRules:z.object({loveLimit:z.number().int().min(0).max(10),likeLimit:z.number().int().min(0).max(10),lovePoints:z.number().int().min(0).max(100),likePoints:z.number().int().min(0).max(100),recommendationPoints:z.number().int().min(0).max(100),recommendationLimit:z.number().int().min(0).max(20)}).strict().optional(),nominationLimit:z.number().int().min(1).max(100),voteLimit:z.number().int().min(1).max(100),winnerCount:z.number().int().min(1).max(100),nominationStart:nullable,nominationEnd:nullable,votingStart:nullable,votingEnd:nullable,createdAt:z.string(),version:z.number().int().min(0)}).strict(),body);await awards.settings(await actor(req,true),id,p);return {message:'设置已保存。'}}
   @Delete('admin/award-campaigns/:id') async removeCampaign(@Param('id') id:string,@Body() body:unknown,@Req() req:Request){const p=validate(z.object({version:z.number().int().min(0),confirmation:z.string().max(160)}).strict(),body);return awards.remove(await actor(req,true),id,p.version,p.confirmation)}
   @Post('admin/award-campaigns/:id/transitions') async advance(@Param('id') id:string,@Body() body:unknown,@Req() req:Request){const p=validate(z.object({phase,version:z.number().int().min(0)}).strict(),body);await awards.phase(await actor(req,true),id,p.phase,p.version);return {message:'阶段已更新。'}}
   @Post('award-campaigns/:id/nominations') async nominate(@Param('id') id:string,@Body() body:unknown,@Req() req:Request){const p=validate(z.object({title:z.string().trim().min(1).max(160),studio:z.string().trim().max(200),reason:z.string().trim().max(600),workId:z.number().int().positive().max(2147483647).optional(),subjectId:z.number().int().positive().max(2147483647).optional(),coverAssetId:z.uuid().optional()}).strict(),body);const user=await actor(req,true);await auth.limit('award-nomination',user.id,20,60000);return awards.nominate(user,id,p.title,p.studio,p.reason,{workId:p.workId,subjectId:p.subjectId,coverAssetId:p.coverAssetId})}
@@ -65,7 +75,14 @@ export function businessControllers(db:Database,auth:Auth,platform:Platform,cook
   @Post('admin/award-campaigns/:id/candidates/:candidateId/library') async ensureCandidateLibrary(@Param('id') id:string,@Param('candidateId') candidateId:string,@Req() req:Request){return awards.ensureCandidateLibrary(await actor(req,true),id,validate(z.uuid(),candidateId))}
   @Patch('admin/award-campaigns/:id/candidates/:candidateId/work') async linkCandidateWork(@Param('id') id:string,@Param('candidateId') candidateId:string,@Body() body:unknown,@Req() req:Request){return awards.linkCandidateWork(await actor(req,true),id,validate(z.uuid(),candidateId),validate(candidateLinkSchema,body))}
   @Post('admin/award-campaigns/:id/runoff') async runoff(@Param('id') id:string,@Body() body:unknown,@Req() req:Request){const p=validate(z.object({version:z.number().int().min(0)}).strict(),body);await awards.startRunoff(await actor(req,true),id,p.version);return {message:'二次投票已开启。'}}
-  @Post('admin/award-campaigns/:id/tie-break') async tieBreak(@Param('id') id:string,@Body() body:unknown,@Req() req:Request){const p=validate(z.object({version:z.number().int().min(0)}).strict(),body);await awards.startTieBreak(await actor(req,true),id,p.version);return {message:'同票加赛已开启。'}}
+  @Post('admin/award-campaigns/:id/tie-break') async tieBreak(@Param('id') id: string, @Body() body: unknown, @Req() req: Request) {
+    const p = validate(z.object({
+      version: z.number().int().min(0),
+      pool: z.object({ candidateIds: tieBreakIds, rankSlots, voteLimit: poolVoteLimit }).strict().optional(),
+    }).strict(), body)
+    await awards.startTieBreak(await actor(req, true), id, p.version, p.pool)
+    return { message: '同票加赛已开启。' }
+  }
   @Patch('admin/award-campaigns/:id/recommendations') async reviewRecommendation(@Param('id') id: string, @Body() body: unknown, @Req() req: Request) {
     const user = await actor(req, true)
     const input = validate(z.object({
