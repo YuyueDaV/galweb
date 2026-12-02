@@ -8,6 +8,7 @@ import type {
   WeightedBallotInput,
   AwardPublicRecommendation,
   AwardAdminBallot,
+  AwardTieBreakPool,
 } from '~/types/awards'
 import type { AwardVoteReport } from '~/utils/award-vote-export'
 import { loveChoices, collectAwardCandidates, awardVotingCandidates } from '~/utils/awards'
@@ -211,7 +212,8 @@ export function useAwards() {
     movePhase: (phase: CampaignPhase) =>
       mutate(adminRoot() + '/transitions', { phase, version: campaign.value.version }),
     startRunoff: () => mutate(adminRoot() + '/runoff', { version: campaign.value.version }),
-    startTieBreak: () => mutate(adminRoot() + '/tie-break', { version: campaign.value.version }),
+    startTieBreak: (pool?: AwardTieBreakPool) =>
+      mutate(adminRoot() + '/tie-break', { version: campaign.value.version, pool }),
     async fetchVoteReport(id: string): Promise<AwardVoteReport> {
       const report = await auth.request<Omit<AwardVoteReport, 'ballots'> & { ballots?: AwardAdminBallot[] }>(
         '/award-campaigns/' + encodeURIComponent(id),

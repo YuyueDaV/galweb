@@ -28,6 +28,15 @@ export type AwardVotingMode = 'standard' | 'supplementary' | 'tie-break'
 export interface AwardTieBreakGroup {
   rank: number
   candidateIds: string[]
+  rankSlots?: number[]
+  pooled?: true
+  voteLimit?: number
+}
+
+export interface AwardTieBreakPool {
+  candidateIds: string[]
+  rankSlots: number[]
+  voteLimit: number
 }
 export interface AwardBallotRules {
   loveLimit: number
@@ -113,6 +122,7 @@ export interface AwardBallot {
 }
 
 export interface AwardResult extends AwardCandidate {
+  rankSlot?: number
   tieBreakScores?: { round: number; votes: number }[]
   qualifiedRound?: number
   loveVotes?: number

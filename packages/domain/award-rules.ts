@@ -12,6 +12,7 @@ import type {
   CampaignPhase,
   AwardVotingMode,
   AwardTieBreakGroup,
+  AwardTieBreakPool,
 } from './award-types'
 
 export const roleNames: Record<AccountRole, string> = {
@@ -116,29 +117,96 @@ export function awardVotingCandidates(campaign: AwardCampaign, candidates: Award
   return candidates.filter((item) => !campaign.lockedCandidateIds?.includes(item.id))
 }
 export function findAwardTieGroups(results: AwardResult[]): AwardTieBreakGroup[] {
-  const groups = new Map<number, string[]>()
+  const groups = new Map<number, AwardResult[]>()
   for (const item of results) {
     if (item.votes <= 0) continue
-    const ids = groups.get(item.rank) || []
-    ids.push(item.id)
-    groups.set(item.rank, ids)
+    const tied = groups.get(item.rank) || []
+    tied.push(item)
+    groups.set(item.rank, tied)
   }
   return [...groups]
-    .filter(([, ids]) => ids.length > 1)
+    .filter(([, tied]) => tied.length > 1)
     .sort(([a], [b]) => a - b)
-    .map(([rank, candidateIds]) => ({ rank, candidateIds }))
+    .map(([rank, tied]) => {
+      const rankSlots = tied.map((item, index) => item.rankSlot ?? rank + index).sort((a, b) => a - b)
+      return {
+        rank,
+        candidateIds: tied.map((item) => item.id),
+        ...(rankSlots.some((slot, index) => slot !== rank + index) ? { rankSlots } : {}),
+      }
+    })
+}
+
+function tieBreakRankSlots(group: AwardTieBreakGroup) {
+  return (
+    group.rankSlots?.slice(0, group.candidateIds.length) ||
+    group.candidateIds.map((_, index) => group.rank + index)
+  )
+}
+
+export function planAwardTieBreakPool(groups: AwardTieBreakGroup[], selectedRanks: number[]) {
+  const selected = groups.filter((group) => selectedRanks.includes(group.rank))
+  if (!selected.length) return null
+  const rankSlots = selected.flatMap(tieBreakRankSlots).sort((a, b) => a - b)
+  return {
+    rank: rankSlots[0]!,
+    candidateIds: selected.flatMap((group) => group.candidateIds),
+    rankSlots,
+  }
+}
+
+export function poolAwardTieGroups(groups: AwardTieBreakGroup[], input: AwardTieBreakPool) {
+  const ids = new Set(input.candidateIds)
+  const selected = groups.filter((group) => group.candidateIds.every((id) => ids.has(id)))
+  const pool = planAwardTieBreakPool(
+    groups,
+    selected.map((group) => group.rank),
+  )
+  if (
+    !pool ||
+    input.candidateIds.length !== ids.size ||
+    pool.candidateIds.length !== ids.size ||
+    pool.rankSlots.length !== input.rankSlots.length ||
+    pool.rankSlots.some((slot, index) => slot !== input.rankSlots[index])
+  )
+    return null
+  return [
+    ...groups.filter((group) => !selected.includes(group)),
+    { ...pool, pooled: true as const, voteLimit: input.voteLimit },
+  ].sort((a, b) => a.rank - b.rank)
+}
+
+export function awardTieBreakVoteLimit(group: AwardTieBreakGroup) {
+  return Math.min(group.voteLimit ?? 1, group.candidateIds.length)
+}
+
+export function formatAwardTieBreakRanks(group: AwardTieBreakGroup) {
+  const ranges: { start: number; end: number }[] = []
+  for (const slot of tieBreakRankSlots(group).slice(0, group.candidateIds.length)) {
+    const last = ranges.at(-1)
+    if (last && slot === last.end + 1) last.end = slot
+    else ranges.push({ start: slot, end: slot })
+  }
+  return (
+    '第 ' + ranges.map(({ start, end }) => (start === end ? start : `${start}–${end}`)).join('、') + ' 名'
+  )
 }
 export function validateTieBreakBallot(ids: string[], groups: AwardTieBreakGroup[]) {
   const available = new Set(groups.flatMap((group) => group.candidateIds))
   if (!ids.length) return '请至少为一组同票作品投票。'
-  if (new Set(ids).size !== ids.length) return '同一部作品只能获得你的一票。'
+  if (ids.length > 100) return '本轮最多可为 100 部作品投票。'
+  const choices = new Set(ids)
+  if (choices.size !== ids.length) return '同一部作品只能获得你的一票。'
   if (ids.some((id) => !available.has(id))) return '选票包含不在本轮加赛名单中的作品。'
-  if (groups.some((group) => group.candidateIds.filter((id) => ids.includes(id)).length > 1))
-    return '同票加赛每组最多选择一部作品。'
+  for (const group of groups) {
+    const limit = awardTieBreakVoteLimit(group)
+    if (group.candidateIds.filter((id) => choices.has(id)).length > limit)
+      return group.pooled ? `合池每人最多选择 ${limit} 部作品。` : '同票加赛每组最多选择一部作品。'
+  }
   return ''
 }
 
-// A tie-break only rearranges its frozen group. Original scores and other places stay intact.
+// Each group can only assign the places it occupied before this round.
 export function combineAwardTieBreakResults(
   previous: AwardResult[],
   current: AwardResult[],
@@ -148,21 +216,48 @@ export function combineAwardTieBreakResults(
   const scores = new Map(current.map((item) => [item.id, item.votes]))
   const updated = new Map<string, AwardResult>()
   for (const group of groups) {
+    const slots = tieBreakRankSlots(group)
     const members = previous
       .filter((item) => group.candidateIds.includes(item.id))
       .sort((a, b) => (scores.get(b.id) || 0) - (scores.get(a.id) || 0) || a.id.localeCompare(b.id))
     let rank = group.rank
     members.forEach((item, index) => {
       const votes = scores.get(item.id) || 0
-      if (index && votes !== (scores.get(members[index - 1]!.id) || 0)) rank = group.rank + index
+      const slot = slots[index]!
+      if (!index || votes !== (scores.get(members[index - 1]!.id) || 0)) rank = slot
       updated.set(item.id, {
         ...item,
         rank,
+        ...(group.rankSlots || item.rankSlot != null ? { rankSlot: slot } : {}),
         tieBreakScores: [...(item.tieBreakScores || []), { round, votes }],
       })
     })
   }
   return previous.map((item) => updated.get(item.id) || item).sort((a, b) => a.rank - b.rank)
+}
+
+// Compact ranks after candidate removal using the occupied slots, including those reserved by ties.
+export function compactAwardTieBreakRanks(results: AwardResult[]): AwardResult[] {
+  const offsets = new Map<number, number>()
+  const occupied = results
+    .map((item) => {
+      const offset = offsets.get(item.rank) || 0
+      offsets.set(item.rank, offset + 1)
+      return { item, slot: item.rankSlot ?? item.rank + offset }
+    })
+    .sort((a, b) => a.slot - b.slot)
+  const ranks = new Map<number, number>()
+  return occupied
+    .map(({ item }, index) => {
+      const slot = index + 1
+      if (!ranks.has(item.rank)) ranks.set(item.rank, slot)
+      return {
+        ...item,
+        rank: ranks.get(item.rank)!,
+        ...(item.rankSlot != null ? { rankSlot: slot } : {}),
+      }
+    })
+    .sort((a, b) => a.rank - b.rank)
 }
 export function isAwardRecommendationValid(ballot: AwardBallot | null, candidateId: string) {
   return !ballot?.invalidRecommendationIds?.includes(candidateId)

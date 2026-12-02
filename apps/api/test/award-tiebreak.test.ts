@@ -92,7 +92,7 @@ test(
       await assert.rejects(() => awards.vote(member, id, [b, cc], 0, undefined, 2), /每组/)
       await assert.rejects(
         () => awards.vote(member, id, [b], 0, { loveId: b, likeIds: [], recommendations: [] }, 2),
-        /加赛每组一票/,
+        /不使用真爱票/,
       )
       await awards.vote(member, id, [b], 0, undefined, 2)
       await assert.rejects(() => awards.vote(member, id, [cc], 0, undefined, 2), /其他页面/)

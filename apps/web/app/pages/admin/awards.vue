@@ -16,6 +16,8 @@ import {
   fromAwardTimeInput,
   awardVotingMode,
   findAwardTieGroups,
+  formatAwardTieBreakRanks,
+  planAwardTieBreakPool,
   isAwardRecommendationValid,
 } from '~/utils/awards'
 const awards = useAwards()
@@ -108,21 +110,41 @@ async function createActivity() {
 const confirmPhase = ref<CampaignPhase | null>(null)
 const confirmRunoff = ref(false)
 const confirmTieBreak = ref(false)
+const poolRanks = ref<number[]>([])
+const poolVotes = ref(1)
 const tieBreak = computed(() => awardVotingMode(campaign.value) === 'tie-break')
 const unresolvedTies = computed(() => findAwardTieGroups(awards.results.value))
+const plannedPool = computed(() => planAwardTieBreakPool(unresolvedTies.value, poolRanks.value))
+const poolMaxVotes = computed(() => Math.min(plannedPool.value?.candidateIds.length || 1, 100))
+const poolSettingsValid = computed(() => !poolRanks.value.length || (
+  plannedPool.value && Number.isInteger(poolVotes.value) && poolVotes.value >= 1 &&
+  poolVotes.value <= poolMaxVotes.value &&
+  poolRanks.value.every((rank) => unresolvedTies.value.some((group) => group.rank === rank))
+))
 const scoredCount = computed(() => awards.results.value.filter((item) => item.votes > 0).length)
 const needsRunoff = computed(() => campaign.value.phase === 'voting' && (campaign.value.votingRound || 1) === 1 && scoredCount.value < campaign.value.winnerCount)
 const workTitle = (id: string) => candidates.value.find((item) => item.id === id)?.title || id
 const canStartTieBreak = computed(() => ['voting', 'results', 'archived'].includes(campaign.value.phase) && unresolvedTies.value.length > 0 && !needsRunoff.value)
 async function openTieBreak() {
-  await run(() => awards.startTieBreak(), '同票加赛已开启，并已发送站内通知。')
+  if (!poolSettingsValid.value) return
+  const pool = plannedPool.value
+  await run(
+    () => awards.startTieBreak(pool ? { candidateIds: pool.candidateIds, rankSlots: pool.rankSlots, voteLimit: poolVotes.value } : undefined),
+    '同票加赛已开启，并已发送站内通知。',
+  )
+  if (!error.value) closeTieBreak()
+}
+function closeTieBreak() {
   confirmTieBreak.value = false
+  poolRanks.value = []
+  poolVotes.value = 1
 }
 async function openRunoff() {
   await run(() => awards.startRunoff(), '二次投票已开启，首轮已得分作品保留。')
   confirmRunoff.value = false
-  confirmTieBreak.value = false
+  closeTieBreak()
 }
+watch(selectedCampaignId, closeTieBreak)
 const settings = ref<AwardCampaign>({ ...campaign.value })
 const times = reactive({ nominationStart: '', nominationEnd: '', votingStart: '', votingEnd: '' })
 const nextPhase = computed(
@@ -557,12 +579,27 @@ async function exportVotes() {
             </div>
             <div v-if="canStartTieBreak" class="award-tie-break-management">
               <strong>还有 {{ unresolvedTies.length }} 组同票，暂不能公布或归档。</strong>
-              <p v-for="group in unresolvedTies" :key="group.rank">第 {{ group.rank }}–{{ group.rank + group.candidateIds.length - 1 }} 名：{{ group.candidateIds.map(workTitle).join('、') }}</p>
-              <p>每组每人一票，仅决定组内名次；仍同票就继续加赛。已公布或归档的本届将重新开放投票，历史记录保留。</p>
+              <p v-for="group in unresolvedTies" :key="group.rank">{{ formatAwardTieBreakRanks(group) }}：{{ group.candidateIds.map(workTitle).join('、') }}</p>
+              <p>常规加赛每组每人一票。也可以把选中的同票组放进一个池，并单独设置池内票数。</p>
               <button v-if="!confirmTieBreak" type="button" class="button secondary full" :disabled="busy || dirty" @click="confirmTieBreak = true">开启同票加赛</button>
               <div v-else class="award-phase-confirm">
                 <strong>确认开启下一轮同票加赛？</strong><p>保留本轮选票和得分，仅对以上仍同票的作品重新投票，并向所有有效账号发送通知。加赛时间清空，可重新设置。</p>
-                <div><button type="button" class="button secondary" :disabled="busy" @click="confirmTieBreak = false">取消</button><button type="button" class="button primary" :disabled="busy" @click="openTieBreak">确认开启同票加赛</button></div>
+                <fieldset class="award-pool-settings" :disabled="busy">
+                  <legend>合池设置（可选）</legend>
+                  <label v-for="group in unresolvedTies" :key="group.rank" class="award-pool-choice">
+                    <input v-model="poolRanks" :value="group.rank" type="checkbox" />
+                    <span>{{ formatAwardTieBreakRanks(group) }} · {{ group.candidateIds.length }} 部<br />{{ group.candidateIds.map(workTitle).join('、') }}</span>
+                  </label>
+                  <template v-if="plannedPool">
+                    <label class="award-pool-limit">池内每人最多可投
+                      <input v-model.number="poolVotes" type="number" min="1" :max="poolMaxVotes" step="1" />
+                      部作品
+                    </label>
+                    <p>{{ plannedPool.candidateIds.length }} 部作品竞争 {{ formatAwardTieBreakRanks(plannedPool) }}，每部最多投 1 票，按本轮得票排序。未选组继续独立加赛。</p>
+                    <p v-if="!poolSettingsValid" role="alert">请确认已选分组，并填写 1–{{ poolMaxVotes }} 的整数票数。</p>
+                  </template>
+                </fieldset>
+                <div><button type="button" class="button secondary" :disabled="busy" @click="closeTieBreak">取消</button><button type="button" class="button primary" :disabled="busy || !poolSettingsValid" @click="openTieBreak">确认开启同票加赛</button></div>
               </div>
             </div>
             <template
@@ -844,6 +881,12 @@ async function exportVotes() {
 .award-tie-break-management { margin-block: 1rem; padding: 1rem; border: 1px solid var(--line); border-radius: .75rem; background: var(--orange-soft); }
 .award-tie-break-management > strong, .award-tie-break-management > p { font-size: max(14px, .7rem); line-height: 1.9; overflow-wrap: anywhere; }
 .award-tie-break-management > p { margin-block: .6rem; color: var(--subtle); }
+.award-pool-settings { min-width: 0; padding: .75rem; margin-block: .75rem; border: 1px solid var(--line); border-radius: .65rem; }
+.award-pool-settings legend { padding-inline: .35rem; font-size: 14px; font-weight: 600; }
+.award-pool-settings .award-pool-choice { display: flex; align-items: flex-start; gap: .5rem; padding-block: .35rem; margin: 0; font-size: 14px; overflow-wrap: anywhere; }
+.award-pool-settings input[type='checkbox'] { flex: 0 0 18px; width: 18px; height: 18px; padding: 0; margin: .2em 0 0; accent-color: var(--orange); }
+.award-pool-settings .award-pool-limit { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem; margin-block: .6rem; font-size: 14px; }
+.award-pool-settings input[type='number'] { width: 5rem; margin: 0; font-size: 16px; }
 .nomination-edit-help { margin: 16px 0; padding: 12px 16px; border: 1px solid var(--line); border-radius: 16px; background: var(--orange-soft); color: var(--subtle); font-size: max(14px, 0.75rem); line-height: 1.8; overflow-wrap: anywhere; }
 .award-form .nomination-approve-option { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; font-size: 15px; }
 .award-form .nomination-approve-option > input { width: 18px; height: 18px; margin: 0; padding: 0; flex: 0 0 18px; accent-color: var(--orange); }

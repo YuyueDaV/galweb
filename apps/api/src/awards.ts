@@ -24,8 +24,10 @@ import {
   awardVotingMode,
   awardVotingCandidates,
   findAwardTieGroups,
+  poolAwardTieGroups,
   validateTieBreakBallot,
   combineAwardTieBreakResults,
+  compactAwardTieBreakRanks,
 } from './award-rules'
 import type {
   AwardCampaign,
@@ -37,6 +39,7 @@ import type {
   AwardPublicRecommendation,
   AwardAdminBallot,
   AwardVotingMode,
+  AwardTieBreakPool,
 } from './award-types'
 import { Catalog } from './catalog'
 import { qqNominationRevision, qqNominationSchema } from './qq-nominations'
@@ -55,6 +58,7 @@ type RoundArchive = {
   mode?: AwardVotingMode
   phase?: CampaignPhase
   candidateIds?: string[]
+  tieBreakGroups?: AwardCampaign['tieBreakGroups']
   results: AwardResult[]
   ballots: AwardBallot[]
   ballotCount: number
@@ -189,13 +193,7 @@ export class Awards {
         c.tieBreakGroups || [],
         c.votingRound || 1,
       ).filter((result) => candidates.some((candidate) => candidate.id === result.id))
-      let previous = -1,
-        rank = 0
-      return combined.map((result, index) => {
-        if (result.rank !== previous) rank = index + 1
-        previous = result.rank
-        return { ...result, rank }
-      })
+      return compactAwardTieBreakRanks(combined)
     }
     return stored.rounds?.[0] ? combineAwardRoundResults(stored.rounds[0].results, live) : live
   }
@@ -654,7 +652,7 @@ export class Awards {
       )
     })
   }
-  async startTieBreak(actor: Actor, id: string, version: number) {
+  async startTieBreak(actor: Actor, id: string, version: number, pool?: AwardTieBreakPool) {
     return this.mutate(actor, id, 'admin', async (c, tx, current) => {
       if (c.version !== version) throw reject('活动状态已更新，请刷新。', 409)
       if (!['voting', 'results', 'archived'].includes(c.phase))
@@ -663,14 +661,18 @@ export class Awards {
       const ballots = await this.ballots(id, tx)
       const stored = await this.storedResults(id, tx)
       const results = this.resultSnapshot(c, stored, candidates, ballots)
-      const groups = findAwardTieGroups(results)
-      if (!groups.length) throw reject('当前没有需要加赛的同票作品。', 409)
+      const ties = findAwardTieGroups(results)
+      if (!ties.length) throw reject('当前没有需要加赛的同票作品。', 409)
       if (
         c.phase === 'voting' &&
         awardVotingMode(c) === 'standard' &&
         results.filter((item) => item.votes > 0).length < c.winnerCount
       )
         throw reject('有效得分作品不足计划名额，请先开启二次投票补足名单，再处理同票加赛。', 409)
+      const groups = pool ? poolAwardTieGroups(ties, pool) : ties
+      if (!groups) throw reject('同票名单或名次已更新，请刷新后重新选择要合并的组。', 409)
+      if (pool && (!Number.isInteger(pool.voteLimit) || pool.voteLimit < 1 || pool.voteLimit > Math.min(pool.candidateIds.length, 100)))
+        throw reject('合池每人可投票数须在 1 到池内作品数之间，且最多 100 票。', 422)
       const round = c.votingRound || 1
       const nextRound = round + 1
       const history: RoundArchive = {
@@ -679,6 +681,7 @@ export class Awards {
         phase: c.phase,
         results,
         candidateIds: awardVotingCandidates(c, candidates).map((item) => item.id),
+        tieBreakGroups: c.tieBreakGroups,
         ballots: (
           await this.db.rows<Row<AwardBallot>>('SELECT data FROM award_ballots WHERE campaign_id=?', [id], tx)
         ).map((row) => decode(row.data)),
@@ -717,13 +720,16 @@ export class Awards {
         ],
         tx,
       )
-      await this.platform.audit(current, `开启第 ${nextRound} 轮同票加赛，共 ${groups.length} 组`, id, tx)
+      const poolSummary = pool ? `；合池 ${pool.candidateIds.length} 部，每人最多 ${pool.voteLimit} 票` : ''
+      await this.platform.audit(current, `开启第 ${nextRound} 轮同票加赛，共 ${groups.length} 组${poolSummary}`, id, tx)
       await new Broadcasts(this.db, this.platform).deliver(
         current,
         `award:${id}:tie-break:${nextRound}`,
         'activity',
         `${c.title} · 第 ${nextRound} 轮同票加赛`,
-        '同票作品重新投票，每组每人最多选择一部作品；仅决定组内名次，其他名次和原始得分保留。若仍同票，将继续加赛直至分出位次。',
+        pool
+          ? `本轮设有合池，每人最多为池内 ${pool.voteLimit} 部作品各投 1 票。其他组每人一票；原始得分保留，按本轮得票决定各组名次。`
+          : '同票作品重新投票，每组每人最多选择一部作品；仅决定组内名次，其他名次和原始得分保留。若仍同票，将继续加赛直至分出位次。',
         '/awards?campaign=' + encodeURIComponent(id),
         tx,
       )
@@ -1417,7 +1423,7 @@ export class Awards {
           if (ids.some((candidateId) => !available.some((candidate) => candidate.id === candidateId)))
             throw reject('候选名单已更新，请重新选择仍在本轮的作品。', 422)
           if (tieBreak) {
-            if (weighted) throw reject('同票加赛每组一票，不使用真爱票、喜爱票或推荐词加分。', 422)
+            if (weighted) throw reject('同票加赛每部作品一票，不使用真爱票、喜爱票或推荐词加分。', 422)
           } else if (c.votingRule === 'weighted-v1') {
             if (!weighted) throw reject('请按真爱票和喜爱票重新填写选票。', 422)
             const problem = validateWeightedBallot(weighted, available, ballotRules(c))
