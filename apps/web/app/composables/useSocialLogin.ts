@@ -5,15 +5,23 @@ export type SocialBinding = SocialOption & { bound: boolean; displayName: string
 export function useSocialLogin() {
   const auth = useAuth()
   const options = useState<SocialOption[]>('social-login-options', () => [])
-  const loaded = useState('social-login-loaded', () => false)
+  const status = useState<'idle' | 'loading' | 'ready' | 'error'>('social-login-status', () => 'idle')
   async function load() {
-    options.value = await auth.request<SocialOption[]>('/auth/oauth/providers')
-    loaded.value = true
+    if (status.value === 'loading' || status.value === 'ready') return
+    status.value = 'loading'
+    try {
+      const providers = await $fetch<SocialOption[]>('/api/auth/oauth/providers', { timeout: 2500, retry: 0 })
+      if (!Array.isArray(providers)) throw new TypeError('Invalid OAuth provider list')
+      options.value = providers
+      status.value = 'ready'
+    } catch {
+      status.value = 'error'
+    }
   }
   async function start(provider: SocialProvider, mode: 'login' | 'bind', returnTo: string) {
     await auth.initialize()
     const result = await auth.request<{ url: string }>(`/auth/oauth/${provider}/start`, { mode, returnTo })
     window.location.assign(result.url)
   }
-  return { options, loaded, load, start }
+  return { options, status, load, start }
 }

@@ -31,7 +31,8 @@ export class OAuthProviders {
       ? { id: this.config.QQ_CLIENT_ID, secret: this.config.QQ_CLIENT_SECRET }
       : { id: this.config.DISCORD_CLIENT_ID, secret: this.config.DISCORD_CLIENT_SECRET }
   }
-  enabled(provider: OAuthProvider) {
+  enabled(provider: string) {
+    if (provider !== 'qq' && provider !== 'discord') return false
     const { id, secret } = this.credentials(provider)
     return !!id && !!secret
   }

@@ -168,6 +168,8 @@ test(
       await assert.rejects(() => awards.nominate(other, campaign.id, manual.title, '', ''), /移出书库/)
       await db.execute('UPDATE users SET nickname=? WHERE id=?', ['新昵称', member.id])
       assert.equal((await catalog.detail(work.rank)).addedBy?.name, '新昵称')
+      await db.execute("UPDATE users SET status='disabled' WHERE id=?", [member.id])
+      assert.deepEqual((await catalog.detail(work.rank)).addedBy, { id: null, name: '新昵称' })
       await db.execute("UPDATE users SET status='deleted',nickname='已注销用户' WHERE id=?", [member.id])
       assert.deepEqual((await catalog.detail(work.rank)).addedBy, { id: null, name: '已注销用户' })
     } finally {

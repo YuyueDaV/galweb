@@ -52,6 +52,13 @@ const backend = createServer(async (req, res) => {
       'smoke-extra=second; Path=/; Secure',
     ])
     res.end(JSON.stringify({ user: { username: 'smoke' } }))
+  } else if (req.url === '/api/auth/oauth/providers') {
+    res.end(
+      JSON.stringify([
+        { provider: 'qq', label: 'QQ', enabled: true },
+        { provider: 'discord', label: 'Discord', enabled: true },
+      ]),
+    )
   } else if (req.url === '/api/smoke-empty') {
     res.writeHead(204).end()
   } else if (req.url === '/api/smoke-error') {
@@ -188,7 +195,10 @@ try {
   const home = await request('/')
   assert.equal(home.status, 200)
   assert.match(home.headers.get('content-type'), /text\/html/)
-  assert.match(await home.text(), /<html/)
+  const html = await home.text()
+  assert.match(html, /<html/)
+  assert.match(html, /QQ 登录/)
+  assert.match(html, /Discord 登录/)
 
   const page = await request('/account')
   assert.equal(page.status, 200)

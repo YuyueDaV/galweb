@@ -25,6 +25,7 @@ test('QQ JSON、JSONP 和表单响应只解析数据，不执行脚本', () => {
 
 test('授权 URL 使用固定回调、最小 scope、state；Discord 启用 S256 PKCE', () => {
   const providers = new OAuthProviders(config)
+  assert.equal(providers.enabled('retired-test-provider'), false)
   for (const provider of ['qq', 'discord'] as const) {
     const url = new URL(providers.authorize(provider, 'browser-state', 'server-verifier'))
     assert.equal(url.searchParams.get('state'), 'browser-state')

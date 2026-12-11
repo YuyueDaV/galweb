@@ -247,7 +247,7 @@ export class Catalog {
       coverUrl: row.activeCover ? '/api/assets/' + row.activeCover : undefined,
       addedBy: addedById
         ? {
-            id: row.contributorStatus === 'deleted' ? null : row.contributorId || null,
+            id: row.contributorStatus === 'active' ? row.contributorId || null : null,
             name: row.contributorStatus === 'deleted' ? '已注销用户' : row.contributorName || '同好',
           }
         : null,

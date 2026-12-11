@@ -30,11 +30,13 @@ test('HTTP：来源限制、严格字段、邮件注册、Cookie 登录及 CSRF 
   const mail=JSON.parse(await readFile(`.data/mail/${payload.challengeId}.json`,'utf8')),code=mail.text.match(/\d{6}/)[0]
   assert.equal((await post('register',{email,password,confirmPassword:password,username,challengeId:payload.challengeId,code,role:'super_admin'})).status,422)
   assert.equal((await post('register',{email,password,confirmPassword:password+'different',username,challengeId:payload.challengeId,code})).status,422)
-  assert.equal((await post('register',{email,password,confirmPassword:password,username,challengeId:payload.challengeId,code})).status,201)
+  const registration={email,password,confirmPassword:password,username,challengeId:payload.challengeId,code}
+  const invalidNickname=await post('register',{...registration,nickname:'橙'.repeat(25)});assert.equal(invalidNickname.status,422);assert.match((await invalidNickname.json() as {message:string}).message,/昵称/)
+  assert.equal((await post('register',{...registration,nickname:'  橙子同好  '})).status,201)
   const secondEmail=`duplicate-${randomUUID()}@example.com`,second=await (await post('registration-code',{email:secondEmail})).json() as {challengeId:string};const secondMail=JSON.parse(await readFile(`.data/mail/${second.challengeId}.json`,'utf8'));assert.equal((await post('register',{email:secondEmail,password,confirmPassword:password,username:username.toUpperCase(),challengeId:second.challengeId,code:secondMail.text.match(/\d{6}/)[0]})).status,409)
   assert.equal((await post('login',{email,password})).status,422)
   const login=await post('login',{username,password});assert.equal(login.status,201);const cookie=login.headers.get('set-cookie')!;assert.match(cookie,/HttpOnly/i);assert.match(cookie,/SameSite=Lax/i)
-  const identity=await login.json() as {csrfToken:string,user:{id:string,role:string}};assert.equal(identity.user.role,'member');const headers={Cookie:cookie.split(';')[0]!}
+  const identity=await login.json() as {csrfToken:string,user:{id:string,role:string,nickname:string}};assert.equal(identity.user.role,'member');assert.equal(identity.user.nickname,'橙子同好');const headers={Cookie:cookie.split(';')[0]!}
   const bootstrap=await fetch(base+'/api/auth/me',{headers});assert.equal(bootstrap.status,200)
   const sessionBootstrapData=await bootstrap.json() as {user:{id:string},csrfToken:string};assert.equal(sessionBootstrapData.user.id,identity.user.id);assert.equal(sessionBootstrapData.csrfToken,identity.csrfToken);assert.equal(bootstrap.headers.get('set-cookie'),null);assert.match(bootstrap.headers.get('cache-control')||'',/no-store/)
   const secureHeaders={...headers,'X-CSRF-Token':identity.csrfToken}

@@ -1086,18 +1086,6 @@ html[data-theme='dark'] .site-wrap .award-quota-fields input {
   background-color: rgb(0 0 0 / 24%);
   border-color: var(--line);
 }
-html[data-theme='dark'] :is(.login-modal, .auth-panel) .auth-tabs {
-  background: rgb(0 0 0 / 24%);
-  border-color: var(--line);
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
-html[data-theme='dark'] :is(.login-modal, .auth-panel) .auth-tabs button[aria-pressed='true'] {
-  background: var(--orange);
-  color: #fffaf4;
-  box-shadow: none;
-}
-
 /* Gate and admin controls share the site's 44-48px / 13-14px control scale. */
 .site-wrap .award-access-denied > .button {
   min-height: 48px;

@@ -3,7 +3,7 @@ import type {Category,Work} from '~/types/forum'
 import {categories} from '~/data/forum'
 const {composerOpen,loginOpen,createPost,composerWorkId}=useForum(),auth=useAuth()
 const composeDialog=ref<HTMLDialogElement|null>(null),loginDialog=ref<HTMLDialogElement|null>(null)
-const composeMounted=ref(false),loginMounted=ref(false)
+const composeMounted=ref(false)
 const title=ref(''),content=ref(''),postCategory=ref<Category>('作品讨论'),spoiler=ref(false),workId=ref<number|null>(null),assetIds=ref<string[]>([])
 const tags=ref<string[]>([]),{load:refreshTopics}=useTopics()
 const works=ref<Work[]>([]),uploading=ref(false),publishing=ref(false),loading=ref(false),error=ref(''),draftStatus=ref('')
@@ -27,7 +27,7 @@ watch(composerOpen,async open=>{
  composeMounted.value=true;error.value='';loading.value=true;composeDialog.value?.showModal();const actorId=auth.user.value.id
  try{const [response,list]=await Promise.all([auth.request<{draft:{data:ReturnType<typeof payload>}|null}>('/forum/draft'),auth.request<Work[]>('/works')]);if(auth.user.value?.id!==actorId)return;works.value=list;reset();const draft=response.draft;if(draft){title.value=draft.data.title;content.value=draft.data.content;postCategory.value=draft.data.category;spoiler.value=draft.data.spoiler;workId.value=draft.data.workId;assetIds.value=draft.data.assetIds;tags.value=draft.data.tags||[];draftStatus.value='已恢复当前账号的草稿'}else draftStatus.value='输入后自动保存草稿';if(composerWorkId.value){workId.value=composerWorkId.value;composerWorkId.value=null}}catch(e){error.value=(e as Error).message}finally{loading.value=false}
 })
-watch(loginOpen,open=>{if(open){loginMounted.value=true;loginDialog.value?.showModal()}else{loginDialog.value?.close();auth.loginNotice.value=''}})
+watch(loginOpen,open=>{if(open){loginDialog.value?.showModal()}else{loginDialog.value?.close();auth.loginNotice.value=''}})
 watch(()=>auth.user.value?.id,(id,previous)=>{
  if(previous&&!id&&auth.loginNotice.value){recoveryOwner=previous;clearTimeout(timer);return}
  const changedOwner=!!id&&!!recoveryOwner&&id!==recoveryOwner
@@ -56,10 +56,48 @@ async function submitPost(){
    <div class="compose-bottom"><p>请标记剧透，尊重彼此的阅读体验。</p><button type="submit" class="button primary" :disabled="uploading||publishing">{{ publishing?'发布中…':'发布帖子' }}<AppIcon name="send" :size="16" /></button></div>
   </fieldset></form>
  </dialog>
- <dialog ref="loginDialog" class="modal login-modal" aria-label="账号与登录" @close="loginOpen=false"><button class="icon-button modal-close" aria-label="关闭登录窗口" @click="loginOpen=false"><AppIcon name="close" /></button><LazyAuthPanel v-if="loginMounted" /></dialog>
+ <dialog ref="loginDialog" class="modal login-modal" aria-labelledby="auth-panel-title" @close="loginOpen=false">
+  <button type="button" class="icon-button modal-close" aria-label="关闭登录窗口" @click="loginOpen=false"><AppIcon name="close" :size="20" /></button>
+  <AuthPanel />
+ </dialog>
 </template>
 
 <style scoped>
+.login-modal {
+  box-sizing: border-box;
+  width: min(28.5rem, calc(100% - 24px));
+  max-height: calc(100dvh - 24px);
+  padding: clamp(20px, 5vw, 36px);
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  color: var(--ink);
+  background: radial-gradient(ellipse at 7% 0%, var(--orange-soft), transparent 58%), var(--surface);
+  box-shadow: 0 24px 80px rgb(21 20 15 / 25%);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--muted) transparent;
+}
+.login-modal::backdrop {
+  background: rgb(25 27 22 / 42%);
+  backdrop-filter: blur(6px);
+}
+.login-modal > .modal-close {
+  display: grid;
+  place-items: center;
+  inset: 14px 14px auto auto;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--subtle);
+}
+.login-modal > .modal-close:hover {
+  border-color: var(--orange);
+  color: var(--ink);
+}
 .compose-modal {
   box-sizing: border-box;
   width: min(46rem, calc(100vw - 32px));
