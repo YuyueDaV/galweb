@@ -1,4 +1,4 @@
-export type SocialProvider = 'qq' | 'discord' | 'qq-xinyue'
+export type SocialProvider = 'qq' | 'discord'
 export type SocialOption = { provider: SocialProvider; label: string; enabled: boolean }
 export type SocialBinding = SocialOption & { bound: boolean; displayName: string; boundAt: number | null }
 
@@ -10,7 +10,9 @@ export function useSocialLogin() {
     if (status.value === 'loading' || status.value === 'ready') return
     status.value = 'loading'
     try {
-      options.value = await $fetch<SocialOption[]>('/api/auth/oauth/providers', { timeout: 2500, retry: 0 })
+      const providers = await $fetch<SocialOption[]>('/api/auth/oauth/providers', { timeout: 2500, retry: 0 })
+      if (!Array.isArray(providers)) throw new TypeError('Invalid OAuth provider list')
+      options.value = providers
       status.value = 'ready'
     } catch {
       status.value = 'error'

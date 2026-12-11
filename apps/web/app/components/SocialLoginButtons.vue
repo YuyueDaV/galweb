@@ -88,13 +88,13 @@ async function login(provider: SocialProvider) {
   background: color-mix(in srgb, var(--provider-ink) 14%, var(--surface));
   color: var(--provider-ink);
 }
-.social-qq, .social-qq-xinyue {
+.social-qq {
   --provider-ink: #076883;
 }
 .social-discord {
   --provider-ink: #4b4fc7;
 }
-html[data-theme='dark'] :is(.social-qq, .social-qq-xinyue) {
+html[data-theme='dark'] .social-qq {
   --provider-ink: #82dffd;
 }
 html[data-theme='dark'] .social-discord {
