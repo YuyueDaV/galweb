@@ -13,6 +13,28 @@ type ChangelogEntry = {
 // Keep the most recent public updates first. Use the actual release tag when one exists.
 export const changelog: ChangelogEntry[] = [
   {
+    id: '2026-12-11',
+    date: '2026-12-11',
+    title: '登录弹窗与作品收录人',
+    summary: '登录入口随首屏加载，注册时可填写昵称，作品详情可直接访问收录人的个人空间。',
+    changes: [
+      { kind: '修复', text: '启用的 QQ 和 Discord 登录入口在首次打开弹窗时即可显示，加载失败时可以重试。' },
+      { kind: '改进', text: '调整桌面和手机的登录弹窗布局，增加密码显示切换。' },
+      { kind: '新增', text: '邮箱注册时可设置社区昵称，留空时使用用户名。' },
+      { kind: '改进', text: '作品详情显示实际收录人的昵称，可点击进入其公开个人空间。' },
+    ],
+  },
+  {
+    id: '2026-12-02',
+    date: '2026-12-02',
+    title: '十二橙器合池加赛与投票管理',
+    summary: '管理员可配置合池加赛、审核推荐词并导出投票统计。',
+    changes: [
+      { kind: '新增', text: '可选定同票分组组成加赛池，设置每人的可投票数，按加赛票数排序。' },
+      { kind: '新增', text: '管理员和超级管理员可标记推荐词是否有效，并将投票统计导出为 Excel。' },
+    ],
+  },
+  {
     id: '2026-11-27',
     date: '2026-11-27',
     title: '页面切换与首图加载',

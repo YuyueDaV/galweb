@@ -54,7 +54,7 @@ export class Auth {
     if(!equal(challenge.code_hmac,mac(this.c.AUTH_SECRET,`${id}:${key}:${purpose}:${code}`))){await this.db.execute('UPDATE email_verification_challenges SET failed_attempts=failed_attempts+1 WHERE id=?',[id],tx);return false}
     return true
   }
-  async complete(input:{challengeId:string,email:string,code:string,password:string,confirmPassword:string,username?:string},purpose:'registration'|'reset',ip:string){
+  async complete(input:{challengeId:string,email:string,code:string,password:string,confirmPassword:string,username?:string,nickname?:string},purpose:'registration'|'reset',ip:string){
     if(input.password!==input.confirmPassword)throw fail('两次输入的密码不一致。',422)
     if(purpose==='registration'&&(!input.username||!validUsername(input.username)))throw fail('用户名需为 3–24 位中文、字母、数字或下划线。',422)
     const key=emailKey(input.email)
@@ -68,7 +68,8 @@ export class Auth {
       if(purpose==='registration'){
         if(user)return false
         if((await this.db.rows('SELECT id FROM users WHERE username_key=?',[usernameKey(input.username!)],tx)).length)throw fail('该用户名已被使用。',409)
-        try{await this.db.execute('INSERT INTO users(id,email,email_key,username,username_key,nickname,password_hash,email_verified_at,created_at) VALUES (?,?,?,?,?,?,?,?,?)',[randomUUID(),input.email.trim(),key,input.username!.trim(),usernameKey(input.username!),input.username!.trim(),passwordHash,Date.now(),Date.now()],tx)}catch(error){if((error as {code?:string}).code==='ER_DUP_ENTRY')throw fail('用户名或邮箱已被使用。',409);throw error}
+        const username=input.username!.trim()
+        try{await this.db.execute('INSERT INTO users(id,email,email_key,username,username_key,nickname,password_hash,email_verified_at,created_at) VALUES (?,?,?,?,?,?,?,?,?)',[randomUUID(),input.email.trim(),key,username,usernameKey(username),input.nickname??username,passwordHash,Date.now(),Date.now()],tx)}catch(error){if((error as {code?:string}).code==='ER_DUP_ENTRY')throw fail('用户名或邮箱已被使用。',409);throw error}
       }else{
         if(!user || user.status!=='active')return false
         await this.db.execute('UPDATE users SET password_hash=? WHERE id=?',[passwordHash,user.id],tx)

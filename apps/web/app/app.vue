@@ -16,10 +16,11 @@ const footerLinks = computed(() =>
 )
 const identity = usePreviewIdentity()
 const auth=useAuth()
+const socialLogin = useSocialLogin()
 if(import.meta.server)useResponseHeader('Cache-Control').value='private, no-store'
 await Promise.all([
   useAsyncData('initial-site-settings',()=>site.load()),
-  ...(import.meta.server?[auth.initialize()]:[]),
+  ...(import.meta.server ? [auth.initialize(), socialLogin.load()] : []),
 ])
 const route = useRoute()
 const router = useRouter()
@@ -161,6 +162,7 @@ onBeforeUnmount(() => {
 onMounted(async () => {
   dark.value=document.documentElement.dataset.theme==='dark'
   themeCookie.value=dark.value?'dark':'light'
+  if (!auth.user.value) void socialLogin.load()
   try {await auth.initialize()}catch(e){forum.notify((e as Error).message)}finally{booting.value=false}
 })
 watch(()=>auth.user.value?.id,()=>{
