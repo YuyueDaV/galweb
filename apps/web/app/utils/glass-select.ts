@@ -31,6 +31,7 @@ export function installGlassSelect() {
 
   let source: HTMLSelectElement | undefined
   let expanded: string | null = null
+  let closing: Animation | undefined
   let active = -1
   let rows: HTMLButtonElement[] = []
   const observer = new MutationObserver(() => {
@@ -43,7 +44,23 @@ export function installGlassSelect() {
     source = undefined
     observer.disconnect()
     if (dialog.open) dialog.close()
-    dialog.remove()
+    // Release modal focus immediately. Only keep the outgoing visual until its
+    // CSS fade ends. A quick reopen must not be removed by the previous close.
+    closing = restore
+      ? dialog.getAnimations?.().find(
+          (effect) => 'transitionProperty' in effect && effect.transitionProperty === 'opacity',
+        )
+      : undefined
+    if (closing) {
+      dialog.inert = true
+      const effect = closing
+      const remove = () => {
+        if (closing !== effect) return
+        closing = undefined
+        dialog.remove()
+      }
+      void effect.finished.then(remove, remove)
+    } else dialog.remove()
     if (previous) {
       if (expanded === null) previous.removeAttribute('aria-expanded')
       else previous.setAttribute('aria-expanded', expanded)
@@ -58,17 +75,27 @@ export function installGlassSelect() {
       return
     }
     if (window.matchMedia('(max-width: 699px)').matches) {
+      dialog.removeAttribute('data-placement')
       dialog.style.removeProperty('left')
       dialog.style.removeProperty('top')
       dialog.style.removeProperty('width')
+      dialog.style.removeProperty('--select-room')
       return
     }
-    const bounds = source.getBoundingClientRect()
+    const bounds = (source.closest('.feed-sort') || source).getBoundingClientRect()
     const width = Math.min(Math.max(bounds.width, 280), window.innerWidth - 24)
     dialog.style.width = `${width}px`
-    const height = dialog.getBoundingClientRect().height
+    const below = window.innerHeight - bounds.bottom - 20
+    const above = bounds.top - 20
+    // Keep the same edge anchored while search results shrink or grow.
+    const required = dialog.offsetHeight + list.scrollHeight - list.clientHeight
+    const up = above > below && (dialog.dataset.placement === 'above' || required > below)
+    dialog.dataset.placement = up ? 'above' : 'below'
+    dialog.style.setProperty('--select-room', `${Math.max(180, up ? above : below)}px`)
+    const height = dialog.offsetHeight
+    const top = up ? bounds.top - height - 8 : bounds.bottom + 8
     dialog.style.left = `${Math.max(12, Math.min(bounds.left, window.innerWidth - width - 12))}px`
-    dialog.style.top = `${Math.max(12, Math.min(bounds.bottom + 8, window.innerHeight - height - 12))}px`
+    dialog.style.top = `${Math.max(12, Math.min(top, window.innerHeight - height - 12))}px`
   }
 
   function focusRow(index: number) {
@@ -77,10 +104,9 @@ export function installGlassSelect() {
     if (!row) return
     active = rows.indexOf(row)
     row.focus({ preventScroll: true })
-    const bounds = row.getBoundingClientRect()
-    const viewport = list.getBoundingClientRect()
-    if (bounds.top < viewport.top) list.scrollTop -= viewport.top - bounds.top
-    else if (bounds.bottom > viewport.bottom) list.scrollTop += bounds.bottom - viewport.bottom
+    if (row.offsetTop < list.scrollTop) list.scrollTop = row.offsetTop
+    else if (row.offsetTop + row.offsetHeight > list.scrollTop + list.clientHeight)
+      list.scrollTop = row.offsetTop + row.offsetHeight - list.clientHeight
   }
 
   function choose(index: number) {
@@ -164,6 +190,9 @@ export function installGlassSelect() {
   function open(select: HTMLSelectElement, query = '') {
     if (source === select && dialog.open) return
     dismiss(false)
+    dialog.inert = false
+    dialog.removeAttribute('data-placement')
+    dialog.style.removeProperty('--select-room')
     ;(document.querySelector('.site-wrap') || document.body).append(dialog)
     source = select
     expanded = select.getAttribute('aria-expanded')
@@ -208,6 +237,7 @@ export function installGlassSelect() {
     open(event.target)
   }
   function keydown(event: KeyboardEvent) {
+    if (event.isComposing) return
     if (
       eligible(event.target) &&
       ['Enter', ' ', 'ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key) &&
@@ -223,13 +253,15 @@ export function installGlassSelect() {
       if (event.target === search && ['Home', 'End'].includes(event.key)) return
       event.preventDefault()
       const enabled = rows.filter((row) => !row.disabled)
-      const current = enabled.indexOf(rows[active]!)
+      const current = event.target === search ? -1 : enabled.indexOf(rows[active]!)
       focusRow(
         event.key === 'Home'
           ? 0
           : event.key === 'End'
             ? enabled.length - 1
-            : current + (event.key === 'ArrowUp' ? -1 : 1),
+            : event.key === 'ArrowUp'
+              ? Math.max(0, current) - 1
+              : current + 1,
       )
     }
     // Native dialog handles Escape and contains Tab focus (including its close button).
@@ -267,7 +299,7 @@ export function installGlassSelect() {
   }
   document.addEventListener('scroll', scroll, true)
   function refresh() {
-    if (source) dismiss(false)
+    if (source || closing) dismiss(false)
   }
   return {
     refresh,

@@ -251,6 +251,10 @@ html[data-theme='dark'] .site-wrap .experience-tabs:not(.member-tabs) {
     inset 0 -1px 0 var(--liquid-shade);
   cursor: pointer;
 }
+.site-wrap select:not([multiple])[aria-expanded='true'] {
+  border-color: var(--orange);
+  background-position: right 0.5rem calc(50% + 2px);
+}
 .site-wrap select:disabled {
   cursor: not-allowed;
   opacity: 0.55;
@@ -335,7 +339,8 @@ html[data-theme='dark'] .site-wrap .experience-tabs:not(.member-tabs) {
   background-color: rgb(var(--liquid-rgb) / 80%);
   box-shadow: inset 0 1px 0 var(--liquid-highlight);
 }
-.feed-toolbar .feed-sort:focus-within {
+.feed-toolbar .feed-sort:focus-within,
+.feed-toolbar .feed-sort:has(select[aria-expanded='true']) {
   border-color: var(--orange);
   box-shadow: 0 0 0 3px var(--orange-soft);
 }
@@ -351,8 +356,14 @@ html[data-theme='dark'] .site-wrap .experience-tabs:not(.member-tabs) {
   font-size: max(16px, 0.75rem);
   line-height: 1.5;
 }
-.feed-toolbar .feed-sort select:focus-visible {
+/* The full filter is the focus target visually, including its icon or label. */
+.site-wrap .feed-sort select:focus-visible {
   outline: none;
+}
+@media (forced-colors: active) {
+  .site-wrap .feed-sort:focus-within {
+    outline: 2px solid Highlight;
+  }
 }
 @media (max-width: 599px) {
   .feed-toolbar .feed-tabs {
@@ -927,11 +938,13 @@ html[data-theme='dark'] .site-wrap .experience-tabs:not(.member-tabs) {
 }
 .site-wrap .glass-select-menu {
   position: fixed;
+  flex-direction: column;
+  gap: 0.45rem;
   margin: 0;
   padding: 0.6rem;
   width: min(22rem, calc(100vw - 1.2rem));
   max-width: calc(100vw - 1.2rem);
-  max-height: min(28rem, calc(100dvh - 1.2rem));
+  max-height: min(28rem, calc(100dvh - 1.2rem), var(--select-room, 100dvh));
   overflow: hidden;
   border: 1px solid var(--liquid-edge);
   border-radius: 1rem;
@@ -945,8 +958,6 @@ html[data-theme='dark'] .site-wrap .experience-tabs:not(.member-tabs) {
 }
 .site-wrap .glass-select-menu[open] {
   display: flex;
-  flex-direction: column;
-  gap: 0.45rem;
 }
 .site-wrap .glass-select-menu::backdrop {
   background: rgb(0 0 0 / 12%);
@@ -964,7 +975,7 @@ html[data-theme='dark'] .site-wrap .experience-tabs:not(.member-tabs) {
 .glass-select-heading strong {
   font: inherit;
   font-weight: 600;
-  font-size: 0.75rem;
+  font-size: max(15px, 0.75rem);
   overflow-wrap: anywhere;
 }
 .glass-select-heading .glass-select-close {
@@ -992,7 +1003,15 @@ html[data-theme='dark'] .site-wrap .experience-tabs:not(.member-tabs) {
   font: inherit;
   font-size: max(16px, 0.75rem);
 }
+@media (forced-colors: none) {
+  .glass-select-menu .glass-select-search:focus-visible {
+    border-color: var(--orange);
+    box-shadow: 0 0 0 3px var(--orange-soft);
+    outline: none;
+  }
+}
 .glass-select-options {
+  position: relative;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -1005,7 +1024,7 @@ html[data-theme='dark'] .site-wrap .experience-tabs:not(.member-tabs) {
   align-items: center;
   gap: 0.75rem;
   width: 100%;
-  min-height: 2.3rem;
+  min-height: max(44px, 2.3rem);
   padding: 0.55rem 0.7rem;
   margin: 0.1rem 0;
   border: 1px solid transparent;
@@ -1016,7 +1035,7 @@ html[data-theme='dark'] .site-wrap .experience-tabs:not(.member-tabs) {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
   font: inherit;
-  font-size: 0.75rem;
+  font-size: max(15px, 0.75rem);
   text-align: left;
   overflow-wrap: anywhere;
   cursor: pointer;
@@ -1026,8 +1045,10 @@ html[data-theme='dark'] .site-wrap .experience-tabs:not(.member-tabs) {
   border-color: color-mix(in srgb, var(--orange) 45%, transparent);
   color: var(--orange);
 }
-.glass-select-menu .glass-select-option:not(:disabled):is(:hover, :focus-visible) {
-  background: rgb(var(--liquid-rgb) / 80%);
+.glass-select-menu .glass-select-option:not(:disabled, [aria-selected='true']):hover {
+  background: color-mix(in srgb, var(--orange) 8%, transparent);
+}
+.glass-select-menu .glass-select-option:not(:disabled):focus-visible {
   border-color: var(--orange);
   outline: none;
   outline-offset: 0;
@@ -1041,8 +1062,8 @@ html[data-theme='dark'] .site-wrap .experience-tabs:not(.member-tabs) {
 .glass-select-empty {
   margin: 0;
   padding: 0.65rem;
-  font-size: 0.7rem;
-  color: var(--muted);
+  font-size: max(14px, 0.7rem);
+  color: var(--subtle);
 }
 .glass-select-menu [hidden] {
   display: none;
@@ -1055,8 +1076,12 @@ html[data-theme='dark'] .site-wrap .experience-tabs:not(.member-tabs) {
     border-radius: 1.1rem;
   }
   .glass-select-menu .glass-select-option {
-    min-height: 2.5rem;
-    font-size: 0.8rem;
+    min-height: 46px;
+    font-size: 16px;
+  }
+  .glass-select-heading .glass-select-close {
+    width: 44px;
+    height: 44px;
   }
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
@@ -1084,6 +1109,7 @@ html[data-theme='dark'] .site-wrap :where(button, .button, input[type='submit'],
   backdrop-filter: none;
 }
 html[data-theme='dark'] .site-wrap .glass-select-menu {
+  background-color: var(--surface);
   background-image: none;
   -webkit-backdrop-filter: none;
   backdrop-filter: none;

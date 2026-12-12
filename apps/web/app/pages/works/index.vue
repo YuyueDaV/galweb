@@ -343,11 +343,17 @@ useSeoMeta({ title: '作品书架 · 澄之响' })
   backdrop-filter: blur(8px) saturate(1.15);
   font-size: 0.75rem;
 }
-.library-toolbar :is(.library-search, .feed-sort):focus-within {
+.library-toolbar :is(.library-search, .feed-sort):focus-within,
+.library-toolbar .feed-sort:has(select[aria-expanded='true']) {
   border-color: var(--orange);
   box-shadow:
     0 0 0 3px var(--orange-soft),
     inset 0 1px 0 var(--liquid-highlight);
+}
+@media (forced-colors: none) {
+  .library-toolbar .library-search input:focus-visible {
+    outline: none;
+  }
 }
 .library-toolbar .library-search input {
   width: 12rem;

@@ -28,8 +28,58 @@
   box-shadow: none;
 }
 
-/* Use individual scale so pressing can coexist with a control's hover transform. */
 @media (prefers-reduced-motion: no-preference) {
+  .site-wrap :is(select, .feed-sort, .glass-select-option, .glass-select-close, .glass-select-search) {
+    transition:
+      background-color var(--motion-fast) var(--motion-ease),
+      background-position var(--motion-fast) var(--motion-ease),
+      color var(--motion-fast) var(--motion-ease),
+      border-color var(--motion-fast) var(--motion-ease),
+      box-shadow var(--motion-fast) var(--motion-ease);
+  }
+  .site-wrap .glass-select-menu {
+    --select-offset: 0px;
+    --select-scale: 0.975;
+    transform-origin: top center;
+    transform: translateY(var(--select-offset)) scale(var(--select-scale));
+  }
+  .site-wrap .glass-select-menu[data-placement='above'] {
+    transform-origin: bottom center;
+  }
+  .site-wrap .glass-select-menu,
+  .site-wrap .glass-select-menu::backdrop {
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 130ms ease-in, transform 130ms ease-in;
+  }
+  /* Keep the closing panel in the top layer without delaying native close or focus. */
+  @supports (transition-behavior: allow-discrete) and (overlay: auto) {
+    .site-wrap .glass-select-menu,
+    .site-wrap .glass-select-menu::backdrop {
+      transition-property: opacity, transform, display, overlay;
+      transition-behavior: allow-discrete;
+    }
+  }
+  .site-wrap .glass-select-menu[open],
+  .site-wrap .glass-select-menu[open]::backdrop {
+    opacity: 1;
+    pointer-events: auto;
+    transition-duration: 200ms;
+    transition-timing-function: var(--motion-ease);
+  }
+  .site-wrap .glass-select-menu[open] {
+    transform: none;
+  }
+  @starting-style {
+    .site-wrap .glass-select-menu[open],
+    .site-wrap .glass-select-menu[open]::backdrop {
+      opacity: 0;
+    }
+    .site-wrap .glass-select-menu[open] {
+      transform: translateY(var(--select-offset)) scale(var(--select-scale));
+    }
+  }
+
   .site-wrap :is(.tab-rail, .award-tabs) > button[aria-pressed] {
     transition: color var(--motion-fast) var(--motion-ease);
   }
@@ -39,6 +89,7 @@
       box-shadow var(--motion-fast) var(--motion-ease);
   }
 
+  /* Use individual scale so pressing can coexist with a control's hover transform. */
   .site-wrap
     :is(
       .button,
@@ -78,6 +129,14 @@
 
   .login-modal[open] {
     animation: control-fade-in 160ms ease-out;
+  }
+}
+
+@media (max-width: 699px) and (prefers-reduced-motion: no-preference) {
+  .site-wrap .glass-select-menu {
+    /* Keep the entire sheet inside its 0.6rem bottom gutter, even on the first frame. */
+    --select-offset: 0.5rem;
+    --select-scale: 1;
   }
 }
 
