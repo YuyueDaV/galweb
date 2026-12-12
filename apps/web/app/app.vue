@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import type { RouteLocationNormalized } from 'vue-router'
 import { animateMotion } from '~/utils/animate-motion'
+import { readSearchQuery, SEARCH_QUERY_LIMIT } from '~/utils/catalog-search'
+import { categories } from '~/data/forum'
 
 const forum = useForum()
 const site=useSiteSettings(),inbox=useNotifications()
@@ -146,7 +148,15 @@ const headerScrolled = ref(false)
 const searchInput = ref<HTMLInputElement | null>(null)
 const searchExpanded = ref(false)
 const { username, query, category, composerOpen, loginOpen, bookmarks, toast } = forum
-const activeSection = computed(() => route.path.startsWith('/user/') ? 'profile' : route.path.startsWith('/account') ? 'account' : route.path.startsWith('/admin') ? 'admin' : route.path.startsWith('/tiers') ? 'tiers' : route.path.startsWith('/works') ? 'works' : route.path.startsWith('/ranking') || route.path.startsWith('/awards') ? 'ranking' : route.path.startsWith('/about') ? 'about' : 'home')
+const activeSection = computed(() => {
+  const section = route.path.split('/')[1]
+  if (!section || section === 'post') return 'home'
+  if (section === 'awards') return 'ranking'
+  return section
+})
+const activeCategory = computed(() => route.path === '/' && !route.query.saved ? category.value : '全部')
+const savedSelected = computed(() => route.path === '/' && !!route.query.saved)
+const plazaSelected = computed(() => activeSection.value === 'home' && !savedSelected.value && activeCategory.value === '全部')
 if(import.meta.server)useHead({htmlAttrs:{'data-theme':dark.value?'dark':'light'}})
 
 function updateHeaderScroll() { headerScrolled.value = window.scrollY > 16 }
@@ -182,9 +192,11 @@ function toggleTheme() {
   try { localStorage.setItem('chengzhixiang-theme', dark.value ? 'dark' : 'light') } catch {}
 }
 async function search() {
+  const term = readSearchQuery(query.value)
+  query.value = term
   category.value = '全部'
   searchExpanded.value = false
-  await navigateTo('/')
+  await navigateTo({ path: '/', query: term ? { q: term } : {}, hash: '#discussions' })
   nextTick(() => document.getElementById('discussions')?.scrollIntoView({ block: 'start' }))
 }
 function openSearch() {
@@ -217,7 +229,7 @@ function resetFeed() { query.value = ''; category.value = '全部' }
           <NuxtLink to="/awards" :class="{ active: activeSection === 'ranking' }">十二橙器 <span class="tiny-orange"><DecorativeSpark /></span></NuxtLink>
         </nav>
         <div class="header-actions">
-          <form class="header-search" :class="{ 'search-open': searchExpanded }" role="search" @submit.prevent="search"><button type="button" class="search-trigger" aria-label="打开搜索" @click="openSearch"><AppIcon name="search" :size="16" /></button><input ref="searchInput" v-model="query" aria-label="搜索帖子和作品" placeholder="寻找故事，也寻找同好" @keydown.esc="searchExpanded = false" /><kbd>↵</kbd><button v-if="searchExpanded" type="button" class="search-close" aria-label="关闭搜索" @click="searchExpanded = false"><AppIcon name="close" :size="14" /></button></form>
+          <form class="header-search" :class="{ 'search-open': searchExpanded }" role="search" @submit.prevent="search"><button type="button" class="search-trigger" aria-label="打开搜索" @click="openSearch"><AppIcon name="search" :size="16" /></button><input ref="searchInput" v-model="query" aria-label="搜索帖子和作品" placeholder="搜索帖子、书库作品" :maxlength="SEARCH_QUERY_LIMIT" @keydown.esc="searchExpanded = false" /><kbd>↵</kbd><button v-if="searchExpanded" type="button" class="search-close" aria-label="关闭搜索" @click="searchExpanded = false"><AppIcon name="close" :size="14" /></button></form>
           <NuxtLink v-if="auth.user.value" to="/notifications" class="notification-link" :aria-label="`消息通知，${inbox.unread.value} 条未读`"><AppIcon name="bell" :size="19" /><span v-if="inbox.unread.value" class="notification-badge">{{ inbox.unread.value>99?'99+':inbox.unread.value }}</span></NuxtLink><button class="icon-button theme-toggle" :aria-label="dark ? '切换浅色模式' : '切换深色模式'" @click="toggleTheme"><AppIcon :name="dark ? 'sun' : 'moon'" :size="19" /></button>
           <NuxtLink v-if="auth.user.value" to="/account" class="login-button" aria-label="进入用户中心"><UserAvatar class="mini-user" :src="auth.user.value.avatarUrl" :name="username" /><span>{{ username }}</span></NuxtLink><template v-else-if="!auth.ready.value"><button v-if="auth.restoreError.value" class="login-button" @click="auth.refresh()">重试登录状态</button><span v-else class="login-button auth-pending" role="status" aria-label="正在确认登录状态"><AppIcon name="users" :size="16" /><span>正在确认…</span></span></template><button v-else class="login-button" aria-label="登录 / 加入" @click="loginOpen = true"><AppIcon name="login" :size="16" /><span>登录 / 加入</span></button>
         </div>
@@ -229,23 +241,30 @@ function resetFeed() { query.value = ''; category.value = '全部' }
       <aside id="community-nav" class="left-sidebar" :class="{ 'mobile-open': mobileOpen }" aria-label="社区导航" @keydown.esc="closeMobileNav">
         <div class="sidebar-section">
           <p class="sidebar-caption">一起，把故事继续。</p>
-          <NuxtLink to="/" class="sidebar-link" :class="{ selected: activeSection === 'home' && !route.query.saved }" @click="resetFeed"><AppIcon name="home" /><span>社区广场</span><span class="nav-dot"></span></NuxtLink>
+          <NuxtLink to="/" class="sidebar-link" :class="{ selected: plazaSelected }" :aria-current="plazaSelected ? 'page' : undefined" @click="resetFeed"><AppIcon name="home" /><span>社区广场</span><span class="nav-dot"></span></NuxtLink>
           <NuxtLink to="/works" class="sidebar-link" :class="{ selected: activeSection === 'works' }"><AppIcon name="library" /><span>作品书架</span></NuxtLink>
           <NuxtLink to="/tiers" class="sidebar-link" :class="{ selected: route.path.startsWith('/tiers') && route.path !== '/tiers/mine' }"><AppIcon name="star" /><span>Tier 榜单</span></NuxtLink><NuxtLink to="/awards" class="sidebar-link" :class="{ selected: activeSection === 'ranking' }"><AppIcon name="trophy" /><span>十二橙器</span><span class="sidebar-new">活动</span></NuxtLink>
-          <NuxtLink to="/?category=社团活动#discussions" class="sidebar-link" @click="query = ''"><AppIcon name="calendar" /><span>社团活动</span></NuxtLink>
+          <NuxtLink to="/community" class="sidebar-link" :class="{ selected: activeSection === 'community' }"><AppIcon name="calendar" /><span>社团动态与相册</span></NuxtLink>
         </div>
         <div class="sidebar-section">
           <p class="sidebar-label">讨论分区 <span>04</span></p>
-          <NuxtLink to="/?category=作品讨论#discussions" class="sidebar-link category-link" @click="query = ''"><span class="category-dot orange"></span><span>作品讨论</span><span class="link-end">↗</span></NuxtLink>
-          <NuxtLink to="/?category=阅读手记#discussions" class="sidebar-link category-link" @click="query = ''"><span class="category-dot green"></span><span>阅读手记</span><span class="link-end">↗</span></NuxtLink>
-          <NuxtLink to="/?category=同好闲聊#discussions" class="sidebar-link category-link" @click="query = ''"><span class="category-dot blue"></span><span>同好闲聊</span><span class="link-end">↗</span></NuxtLink>
-          <NuxtLink to="/?category=社团活动#discussions" class="sidebar-link category-link" @click="query = ''"><span class="category-dot purple"></span><span>社团活动</span><span class="link-end">↗</span></NuxtLink>
+          <NuxtLink
+            v-for="item in categories"
+            :key="item.name"
+            :to="{ path: '/', query: { category: item.name }, hash: '#discussions' }"
+            class="sidebar-link category-link"
+            :class="{ selected: activeCategory === item.name }"
+            :aria-current="activeCategory === item.name ? 'page' : undefined"
+            @click="query = ''"
+          >
+            <span :class="['category-dot', item.color]"></span><span>{{ item.name }}</span><span class="link-end">↗</span>
+          </NuxtLink>
         </div>
         <div class="sidebar-section personal-section">
           <p class="sidebar-label">我的小角落</p>
           <NuxtLink v-if="auth.user.value" :to="'/user/'+auth.user.value.id" class="sidebar-link" :class="{ selected: route.path === '/user/'+auth.user.value.id }"><AppIcon name="home" /><span>我的个人空间</span></NuxtLink>
-          <NuxtLink to="/tiers/mine" class="sidebar-link" :class="{ selected: route.path === '/tiers/mine' }"><AppIcon name="star" /><span>我的个人 Tier 榜</span></NuxtLink><NuxtLink to="/library" class="sidebar-link"><AppIcon name="book" /><span>我的书单</span></NuxtLink><NuxtLink to="/account" class="sidebar-link" :class="{ selected: activeSection === 'account' }"><AppIcon name="users" /><span>用户中心</span></NuxtLink>
-          <NuxtLink to="/?saved=1#discussions" class="sidebar-link" :class="{ selected: !!route.query.saved }" @click="resetFeed"><AppIcon name="bookmark" /><span>我的收藏</span><span v-if="bookmarks.length" class="bookmark-count">{{ bookmarks.length }}</span></NuxtLink>
+          <NuxtLink to="/tiers/mine" class="sidebar-link" :class="{ selected: route.path === '/tiers/mine' }"><AppIcon name="star" /><span>我的个人 Tier 榜</span></NuxtLink><NuxtLink to="/library" class="sidebar-link" :class="{ selected: activeSection === 'library' }"><AppIcon name="book" /><span>我的书单</span></NuxtLink><NuxtLink to="/account" class="sidebar-link" :class="{ selected: activeSection === 'account' }"><AppIcon name="users" /><span>用户中心</span></NuxtLink>
+          <NuxtLink to="/?saved=1#discussions" class="sidebar-link" :class="{ selected: savedSelected }" :aria-current="savedSelected ? 'page' : undefined" @click="resetFeed"><AppIcon name="bookmark" /><span>我的收藏</span><span v-if="bookmarks.length" class="bookmark-count">{{ bookmarks.length }}</span></NuxtLink>
           <button class="sidebar-link" @click="composerOpen = true"><AppIcon name="pen" /><span>写点什么</span></button>
         </div>
         <div v-if="identity.can('campaign.manage')" class="sidebar-section staff-nav">
@@ -254,7 +273,7 @@ function resetFeed() { query.value = ''; category.value = '全部' }
           <NuxtLink to="/admin/notifications" class="sidebar-link" :class="{ selected: route.path === '/admin/notifications' }"><AppIcon name="bell" /><span>站点通知</span></NuxtLink>
           <NuxtLink to="/admin/works" class="sidebar-link" :class="{ selected: route.path === '/admin/works' }"><AppIcon name="library" /><span>书库管理</span></NuxtLink><NuxtLink to="/admin/tiers" class="sidebar-link" :class="{ selected: route.path === '/admin/tiers' }"><AppIcon name="star" /><span>共同 Tier 榜设置</span></NuxtLink><NuxtLink v-if="identity.can('account.view')" to="/admin/accounts" class="sidebar-link" :class="{ selected: route.path === '/admin/accounts' }"><AppIcon name="users" /><span>账号权限</span></NuxtLink>
         </div>
-        <NuxtLink to="/community" class="sidebar-link"><AppIcon name="calendar" /><span>社团动态与相册</span></NuxtLink><div class="sidebar-bottom">
+        <div class="sidebar-bottom">
           <div class="sidebar-flower" aria-hidden="true"><DecorativeSpark /></div>
           <p>因为喜欢，<br>所以在这里相遇。</p>
           <NuxtLink to="/about">关于澄之响 <AppIcon name="arrowUpRight" :size="14" /></NuxtLink>

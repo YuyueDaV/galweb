@@ -12,6 +12,8 @@ const auth = useAuth(),
   notice = ref(''),
   previewDark = ref(false),
   failed = ref('')
+const preview = ref<HTMLDivElement | null>(null)
+useTabPanelMotion(() => `${background.value.mode}:${previewDark.value}`, () => preview.value)
 const src = computed(() =>
   background.value.assetId ? '/api/assets/' + background.value.assetId : DEFAULT_BACKGROUND_IMAGE,
 )
@@ -60,7 +62,7 @@ async function upload(event: Event) {
 <template>
   <section class="background-editor" aria-labelledby="background-title">
     <h2 id="background-title">网站背景</h2>
-    <div class="background-modes" role="group" aria-label="背景类型">
+    <div class="background-modes tab-rail tab-rail-clear" role="group" aria-label="背景类型">
       <button
         v-for="mode in [
           { id: 'image', name: '图片背景' },
@@ -75,6 +77,7 @@ async function upload(event: Event) {
       >
         {{ mode.name }}
       </button>
+      <TabHighlight :selected="background.mode" />
     </div>
     <template v-if="background.mode === 'image'">
       <input
@@ -145,6 +148,7 @@ async function upload(event: Event) {
       </button>
     </div>
     <div
+      ref="preview"
       class="background-preview"
       :class="{ 'preview-dark': previewDark }"
       :style="{ background: previewDark ? background.darkColor : background.color }"

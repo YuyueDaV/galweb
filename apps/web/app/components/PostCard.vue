@@ -25,4 +25,48 @@ async function bookmarkPost(event: MouseEvent) {
     <NuxtLink v-if="uploadedThumbnail||(!post.pinned&&post.image)" :to="`/post/${post.id}`" class="post-thumbnail" tabindex="-1" aria-hidden="true"><img v-if="uploadedThumbnail" :src="uploadedThumbnail" alt="" loading="lazy" @error="failedImage=post.uploadedImage||''" /><WorkCover v-else-if="post.image" :rank="post.image" variant="post" alt="" /></NuxtLink>
   </article>
 </template>
-<style scoped>.post-thumbnail>img{display:block;width:100%;height:100%;object-fit:cover}</style>
+<style scoped>
+.post-thumbnail > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.post-card .post-meta {
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  color: var(--subtle);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.post-card .post-meta .post-category,
+.post-card .post-label {
+  font-size: 12px;
+}
+.post-card .post-author {
+  font-size: inherit;
+  overflow-wrap: anywhere;
+}
+.post-card .post-bottom {
+  flex-wrap: wrap;
+}
+.post-card .post-stats {
+  margin-inline-start: auto;
+}
+.post-card .post-title h3 {
+  color: var(--ink);
+  font-size: 18px;
+  line-height: 1.5;
+}
+.post-card .post-excerpt {
+  color: var(--subtle);
+  font-size: 16px;
+  line-height: 1.65;
+}
+.post-card .post-tags a,
+.post-card .post-stats {
+  color: var(--subtle);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+</style>

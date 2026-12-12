@@ -49,7 +49,14 @@ html[data-theme='dark'] {
     inset 0 -1px 0 var(--liquid-shade);
 }
 .site-wrap .site-header.is-scrolled {
-  background: rgb(var(--liquid-rgb) / 88%);
+  background: rgb(var(--liquid-rgb) / 97%);
+}
+.post-list,
+.feed-section > .feed-skeleton {
+  padding-inline: clamp(12px, 2.2vw, 24px);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: rgb(var(--liquid-rgb) / 97%);
 }
 .site-wrap :is(.modal, .profile-card, .award-admin-card)[data-liquid-glass] {
   --liquid-tint: 0.9;

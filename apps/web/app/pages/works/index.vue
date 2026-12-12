@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import type { Work } from '~/types/forum'
+import { readSearchQuery, workMatchesQuery } from '~/utils/catalog-search'
 const auth = useAuth()
+const route = useRoute()
 const { data, error, refresh } = await useWorkCatalog()
 const works = computed(() => data.value || [])
-const search = ref('')
+const search = ref(readSearchQuery(route.query.q))
 const order = ref('managed')
 const company = ref('')
 const studioKey = (value: string) => value.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase()
@@ -29,18 +31,21 @@ function resetFilters() {
   search.value = ''
   company.value = ''
 }
+watch(() => route.query.q, value => {
+  search.value = readSearchQuery(value)
+})
 const shelfView = ref('cards')
+const shelfPanel = ref<HTMLDivElement | null>(null)
+const shelfPending = ref(false)
+useTabPanelMotion(() => `${shelfView.value}:${shelfPending.value}`, () => shelfPanel.value)
 const pageSize = 24
 const page = ref(1)
 const resultsHeading = ref<HTMLElement | null>(null)
 const filteredWorks = computed(() => {
-  const term = search.value.trim().toLowerCase()
   const list = works.value.filter(
     (work) =>
       (!company.value || studioNames(work).some((name) => studioKey(name) === company.value)) &&
-      `${work.title} ${work.subtitle} ${work.studio} ${work.bangumi?.tags.join(' ') || ''}`
-        .toLowerCase()
-        .includes(term),
+      workMatchesQuery(work, search.value),
   )
   return order.value === 'name'
     ? [...list].sort((a, b) => a.title.localeCompare(b.title, 'zh-CN'))
@@ -76,7 +81,7 @@ useSeoMeta({ title: '作品书架 · 澄之响' })
     <header class="subpage-hero">
       <div>
         <h1>下一部故事，<br />从这里<span>翻开。</span></h1>
-        <p>从成员共同推荐的十二部视觉小说开始，<br />寻找下一次心动，也遇见有相同感动的人。</p>
+        <p>浏览同好会收录的视觉小说，重温历届十二橙器书单。</p>
       </div>
       <div class="shelf-illustration" aria-hidden="true">
         <WorkCover
@@ -100,12 +105,13 @@ useSeoMeta({ title: '作品书架 · 澄之响' })
           loading="eager"
           :min-width="192"
           sizes="(max-width: 875px) 120px, 200px"
-        /><span>the next chapter ↗</span>
+        />
       </div>
     </header>
     <div class="catalog-actions">
-      <NuxtLink to="/works/new" class="button primary"><AppIcon name="plus" :size="16" />手动添加</NuxtLink
+      <NuxtLink to="/works/new" class="button secondary"><AppIcon name="plus" :size="16" />手动添加</NuxtLink
       ><NuxtLink to="/tiers" class="button secondary">同好会 Tier 榜单 ↗</NuxtLink
+      ><a href="#bangumi-tools" class="text-link">搜索 Bangumi<AppIcon name="chevronDown" :size="15" /></a
       ><NuxtLink
         v-if="auth.user.value && auth.user.value.role !== 'member'"
         to="/admin/works"
@@ -116,8 +122,7 @@ useSeoMeta({ title: '作品书架 · 澄之响' })
     <p v-if="error" class="form-error" role="alert">
       书库暂时未能加载。<button @click="refresh()">重试加载</button>
     </p>
-    <BangumiSearch :works="works" @imported="refresh()" />
-    <div ref="resultsHeading" class="library-toolbar">
+    <div id="work-catalog" ref="resultsHeading" class="library-toolbar">
       <h2>
         同好会的共同书单 <span>{{ filteredWorks.length }}</span>
       </h2>
@@ -147,55 +152,58 @@ useSeoMeta({ title: '作品书架 · 澄之响' })
       </div>
     </div>
     <div class="library-results-heading">
-      <div class="shelf-view-switch" role="group" aria-label="书架展示方式">
+      <div class="shelf-view-switch tab-rail" role="group" aria-label="书架展示方式">
         <button type="button" :aria-pressed="shelfView === 'cards'" @click="shelfView = 'cards'">
           卡片列表</button
         ><button type="button" :aria-pressed="shelfView === 'shelf'" @click="shelfView = 'shelf'">
           立体书架
         </button>
+        <TabHighlight :selected="shelfView" />
       </div>
       <p v-if="filteredWorks.length" class="library-page-summary" role="status">
         每页 {{ pageSize }} 部 · 当前第 {{ pageStart + 1 }}–{{ pageStart + pageWorks.length }} 部，共
         {{ filteredWorks.length }} 部
       </p>
     </div>
-    <NuxtErrorBoundary v-if="shelfView === 'shelf'"
-      ><Suspense
-        ><LazyBookShelf :works="pageWorks" /><template #fallback
-          ><p class="shelf-loading" role="status">正在打开书架…</p></template
-        ></Suspense
-      ><template #error
-        ><div class="shelf-loading" role="alert">
-          <p>立体书架暂时未能加载，可以继续浏览卡片列表。</p>
-          <button type="button" class="button secondary" @click="shelfView = 'cards'">返回卡片列表</button>
-        </div></template
-      ></NuxtErrorBoundary
-    >
-    <div v-else class="works-grid">
-      <NuxtLink v-for="work in pageWorks" :key="work.rank" :to="`/works/${work.rank}`" class="work-card"
-        ><div class="work-cover">
-          <WorkCover
-            :rank="work.rank"
-            :src="
-              work.coverUrl ||
-              (work.rank > 12 ? work.bangumi?.coverUrl || '/images/work-placeholder.svg' : undefined)
-            "
-            variant="cover"
-            :alt="`${work.title}封面`"
-          /><WorkAwardBadge :work="work" overlay /><span class="work-cover-arrow"
-            ><AppIcon name="arrowUpRight" :size="20"
-          /></span>
-        </div>
-        <div class="work-card-copy">
-          <p>{{ work.studio }}</p>
-          <h3>{{ work.title }}</h3>
-          <small v-if="work.addedBy" class="catalog-help">添加人：{{ work.addedBy.name }}</small
-          ><span>{{ work.description }}</span>
-          <div class="work-card-footer">
-            <span>{{ work.bangumi?.score ? `Bangumi ${work.bangumi.score.toFixed(1)}` : '成员推荐' }}</span
-            ><AppIcon name="arrowRight" :size="16" />
-          </div></div
-      ></NuxtLink>
+    <div ref="shelfPanel">
+      <NuxtErrorBoundary v-if="shelfView === 'shelf'"
+        ><Suspense @pending="shelfPending = true" @resolve="shelfPending = false"
+          ><LazyBookShelf :works="pageWorks" /><template #fallback
+            ><p class="shelf-loading" role="status">正在打开书架…</p></template
+          ></Suspense
+        ><template #error
+          ><div class="shelf-loading" role="alert">
+            <p>立体书架暂时未能加载，可以继续浏览卡片列表。</p>
+            <button type="button" class="button secondary" @click="shelfView = 'cards'">返回卡片列表</button>
+          </div></template
+        ></NuxtErrorBoundary
+      >
+      <div v-else class="works-grid">
+        <NuxtLink v-for="work in pageWorks" :key="work.rank" :to="`/works/${work.rank}`" class="work-card"
+          ><div class="work-cover">
+            <WorkCover
+              :rank="work.rank"
+              :src="
+                work.coverUrl ||
+                (work.rank > 12 ? work.bangumi?.coverUrl || '/images/work-placeholder.svg' : undefined)
+              "
+              variant="cover"
+              :alt="`${work.title}封面`"
+            /><WorkAwardBadge :work="work" overlay /><span class="work-cover-arrow"
+              ><AppIcon name="arrowUpRight" :size="20"
+            /></span>
+          </div>
+          <div class="work-card-copy">
+            <p>{{ work.studio }}</p>
+            <h3>{{ work.title }}</h3>
+            <small v-if="work.addedBy" class="catalog-help">添加人：{{ work.addedBy.name }}</small
+            ><span>{{ work.description }}</span>
+            <div class="work-card-footer">
+              <span>{{ work.bangumi?.score ? `Bangumi ${work.bangumi.score.toFixed(1)}` : '成员推荐' }}</span
+              ><AppIcon name="arrowRight" :size="16" />
+            </div></div
+        ></NuxtLink>
+      </div>
     </div>
     <div v-if="!filteredWorks.length" class="empty-state">
       <AppIcon name="search" :size="30" />
@@ -208,6 +216,9 @@ useSeoMeta({ title: '作品书架 · 澄之响' })
       <span>第 {{ page }} / {{ pageCount }} 页</span>
       <button type="button" :disabled="page === pageCount" @click="changePage(page + 1)">下一页</button>
     </nav>
+    <div id="bangumi-tools">
+      <BangumiSearch :works="works" @imported="refresh()" />
+    </div>
     <p class="page-footnote">
       本书库收录同好会推荐作品，保留历届十二橙器档案；Bangumi
       评分为外部平台数据。封面及宣传图版权归各作品权利人所有。排名代表当届成员票选，每一种喜欢都值得被珍惜。
@@ -222,8 +233,19 @@ useSeoMeta({ title: '作品书架 · 澄之响' })
 }
 .works-grid .work-card-copy {
   contain-intrinsic-block-size: auto 7rem;
+  overflow-wrap: anywhere;
 }
-.work-card-footer {
+.work-card-copy > :is(p, .catalog-help) {
+  color: var(--subtle);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.work-card-copy > span {
+  color: var(--subtle);
+  font-size: 14px;
+  line-height: 1.6;
+}
+.work-card-copy .work-card-footer {
   gap: 0.5rem;
   font-size: max(14px, 0.7rem);
   font-weight: 400;
@@ -232,8 +254,43 @@ useSeoMeta({ title: '作品书架 · 澄之响' })
 .work-card-footer > .app-icon {
   flex-shrink: 0;
 }
-.library-toolbar {
-  scroll-margin-top: 8rem;
+.library-page .subpage-hero {
+  min-height: 0;
+  overflow: visible;
+  padding-block: clamp(14px, 2.8vw, 36px);
+}
+.library-page .subpage-hero h1 {
+  font-size: clamp(26px, 4vw, 44px);
+  line-height: 1.3;
+}
+.library-page .subpage-hero p {
+  margin-top: 9px;
+  font-size: 14px;
+  line-height: 1.65;
+}
+.library-page .shelf-illustration {
+  position: relative;
+  inset: auto;
+  flex: none;
+  width: clamp(105px, 25vw, 340px);
+  height: clamp(96px, 14vw, 184px);
+  margin-inline-end: 8px;
+  opacity: 0.92;
+}
+.library-page .shelf-illustration img {
+  top: 9%;
+  width: 36%;
+  height: 82%;
+}
+.library-page .shelf-illustration img:first-child { left: 2%; }
+.library-page .shelf-illustration img:nth-child(2) { left: 32%; }
+.library-page .shelf-illustration img:nth-child(3) { left: 62%; }
+.library-page .library-toolbar {
+  padding-block: clamp(12px, 2vw, 24px);
+}
+.catalog-actions .text-link {
+  min-height: 44px;
+  font-size: 14px;
 }
 .library-results-heading {
   display: flex;
@@ -323,6 +380,15 @@ useSeoMeta({ title: '作品书架 · 澄之响' })
   white-space: nowrap;
 }
 @media (max-width: 600px) {
+  .library-page .subpage-hero {
+    gap: 10px;
+  }
+  .library-page .catalog-actions {
+    row-gap: 0;
+  }
+  .library-page .shelf-illustration img {
+    border-width: 3px;
+  }
   .library-toolbar > div {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -334,17 +400,20 @@ useSeoMeta({ title: '作品书架 · 澄之响' })
   .library-toolbar .library-search input {
     width: 100%;
     min-width: 0;
-    font-size: 0.8rem;
+    font-size: 16px;
+  }
+  .library-toolbar :is(.library-search, .feed-sort) {
+    min-height: 44px;
   }
   .library-toolbar .feed-sort {
     min-width: 0;
-    font-size: 0.75rem;
+    font-size: 14px;
   }
   .library-toolbar .feed-sort select {
     min-width: 0;
     max-width: 100%;
     width: 100%;
-    font-size: 0.75rem;
+    font-size: 14px;
   }
 }
 @media (prefers-reduced-transparency: reduce) {

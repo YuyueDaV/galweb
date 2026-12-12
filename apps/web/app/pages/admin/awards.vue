@@ -55,6 +55,8 @@ async function removeActivity() {
 }
 const weightedRule = computed(() => campaign.value.votingRule === 'weighted-v1')
 const tab = ref('settings')
+const adminTabs = ref<HTMLElement | null>(null)
+useTabPanelMotion(tab, () => adminTabs.value?.parentElement?.querySelector<HTMLElement>(':scope > [data-award-panel]') ?? null)
 const reviewFilter = ref('pending')
 const reviewCatalog=ref<Work[]>([])
 const reviewAuth=useAuth()
@@ -456,9 +458,10 @@ async function exportVotes() {
           <span>已提交选票</span><strong>{{ awards.ballotCount.value }}<small>份</small></strong>
         </div>
       </div>
-      <nav class="award-admin-tabs" aria-label="活动管理功能">
+      <nav ref="adminTabs" class="award-admin-tabs tab-rail tab-rail-clear" aria-label="活动管理功能">
         <button
           :class="{ active: tab === 'settings' }"
+          :aria-pressed="tab === 'settings'"
           @click="
             tab = 'settings'; error = ''
           "
@@ -466,17 +469,19 @@ async function exportVotes() {
           <AppIcon name="calendar" :size="16" />活动设置</button
         ><button
           :class="{ active: tab === 'review' }"
+          :aria-pressed="tab === 'review'"
           @click="
             tab = 'review'; error = ''
           "
         >
           <AppIcon name="check" :size="16" />提名审核<span v-if="pendingCount">{{ pendingCount }}</span>
         </button>
-        <button :class="{ active: tab === 'votes' }" @click="tab = 'votes'; error = ''; awards.initialize()"><AppIcon name="trophy" :size="16" />投票数据</button>
-        <button v-if="identity.role.value==='super_admin'" :class="{active:tab==='works'}" @click="tab='works'">作品维护</button>
+        <button :class="{ active: tab === 'votes' }" :aria-pressed="tab === 'votes'" @click="tab = 'votes'; error = ''; awards.initialize()"><AppIcon name="trophy" :size="16" />投票数据</button>
+        <button v-if="identity.role.value==='super_admin'" :class="{active:tab==='works'}" :aria-pressed="tab === 'works'" @click="tab='works'">作品维护</button>
+        <TabHighlight :selected="tab" />
       </nav>
       <p v-if="error" class="award-admin-error" role="alert"><AppIcon name="info" :size="16" />{{ error }}</p>
-      <div v-if="tab === 'settings'" class="award-admin-settings-grid">
+      <div v-if="tab === 'settings'" class="award-admin-settings-grid" data-award-panel>
         <form class="award-admin-card award-form" @submit.prevent="saveSettings">
           <div class="award-admin-card-heading">
             <div>
@@ -647,8 +652,8 @@ async function exportVotes() {
           </section>
         </div>
       </div>
-      <AwardCandidateMaintenance v-else-if="tab==='works'&&identity.role.value==='super_admin'" :campaign-id="campaign.id" @nominators="maintainNominators" />
-      <section v-else-if="tab === 'review'" class="award-admin-card">
+      <AwardCandidateMaintenance v-else-if="tab==='works'&&identity.role.value==='super_admin'" :campaign-id="campaign.id" data-award-panel @nominators="maintainNominators" />
+      <section v-else-if="tab === 'review'" class="award-admin-card" data-award-panel>
         <div class="award-admin-card-heading">
           <div>
             <h2>每一份推荐，都认真读一读。</h2>
@@ -699,7 +704,7 @@ async function exportVotes() {
           </article>
         </div>
       </section>
-      <section v-else-if="tab === 'votes'" class="award-admin-card award-data-panel">
+      <section v-else-if="tab === 'votes'" class="award-admin-card award-data-panel" data-award-panel>
         <div class="award-admin-card-heading award-vote-heading">
           <div>
             <h2>投票与计分数据</h2>

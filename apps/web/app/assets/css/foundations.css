@@ -341,11 +341,12 @@ textarea::placeholder {
 }
 .shelf-view-switch button {
   font-family: var(--sans);
-  font-weight: 400;
+  font-weight: 500;
   font-synthesis: none;
-  padding: 0.35rem 0.65rem;
+  min-height: 44px;
+  padding: 8px 14px;
   border-radius: var(--radius-control);
-  font-size: 0.65rem;
+  font-size: 14px;
   color: var(--subtle);
 }
 .shelf-view-switch button[aria-pressed='true'] {

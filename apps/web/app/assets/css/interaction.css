@@ -1,5 +1,44 @@
+.tab-rail {
+  position: relative;
+  isolation: isolate;
+}
+.tab-rail > button[aria-pressed] {
+  position: relative;
+  z-index: 1;
+}
+.tab-rail > .tab-highlight {
+  position: absolute;
+  z-index: 0;
+  display: none;
+  box-sizing: border-box;
+  border: 1px solid var(--tab-highlight-border, color-mix(in srgb, var(--orange) 45%, transparent));
+  border-radius: var(--tab-highlight-radius, var(--radius-control));
+  background: var(--tab-highlight-background, var(--orange-soft));
+  box-shadow: var(--tab-highlight-shadow, none);
+  transform-origin: left center;
+  pointer-events: none;
+}
+.tab-rail > .tab-highlight[data-positioned] {
+  display: block;
+}
+.tab-rail:has(> .tab-highlight[data-positioned]) > button[aria-pressed='true'],
+.tab-rail.tab-rail-clear:has(> .tab-highlight[data-positioned]) > button[aria-pressed] {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+
 /* Use individual scale so pressing can coexist with a control's hover transform. */
 @media (prefers-reduced-motion: no-preference) {
+  .site-wrap :is(.tab-rail, .award-tabs) > button[aria-pressed] {
+    transition: color var(--motion-fast) var(--motion-ease);
+  }
+  .site-wrap .top-nav > a {
+    transition: color var(--motion-fast) var(--motion-ease),
+      background-color var(--motion-fast) var(--motion-ease),
+      box-shadow var(--motion-fast) var(--motion-ease);
+  }
+
   .site-wrap
     :is(
       .button,

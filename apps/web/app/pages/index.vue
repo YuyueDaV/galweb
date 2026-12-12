@@ -2,6 +2,7 @@
 import { categories } from '~/data/forum'
 import type { Category } from '~/types/forum'
 import { animateMotion } from '~/utils/animate-motion'
+import { readSearchQuery } from '~/utils/catalog-search'
 const route = useRoute()
 const auth = useAuth()
 const {settings}=useSiteSettings()
@@ -61,15 +62,15 @@ const pending=ref(true)
 const keepList = ref(false)
 const selectedTopic=computed(()=>typeof route.query.tag==='string'?route.query.tag:'')
 const allowedCategories = categories.map(item => item.name)
-watch(() => route.query, params => {
-  category.value = typeof params.category === 'string' && allowedCategories.includes(params.category as Category) ? params.category as Category : '全部'
-  if (typeof params.q === 'string') query.value = params.q
-  if (params.saved||params.tag) query.value = ''
+watch([() => route.query.category, () => route.query.q, () => route.query.saved, () => route.query.tag], ([section, term, saved, tag]) => {
+  category.value = typeof section === 'string' && allowedCategories.includes(section as Category) ? section as Category : '全部'
+  query.value = saved || tag ? '' : readSearchQuery(term)
   tab.value = '最新回响'
 }, { immediate: true })
 const visiblePosts=feedPosts
+const searchTerm = computed(() => readSearchQuery(query.value))
 const filters = computed(() => ({
-  ...(query.value.trim() ? { q: query.value.trim() } : {}),
+  ...(searchTerm.value ? { q: searchTerm.value } : {}),
   ...(category.value !== '全部' ? { category: category.value } : {}),
   ...(selectedTopic.value ? { tag: selectedTopic.value } : {}),
   ...(route.query.saved ? { saved: 'true' } : {}),
@@ -89,6 +90,7 @@ watch([filters, tab, () => auth.user.value?.id], ([nextFilters, nextTab, userId]
   const version = ++requestVersion
   const selected = options.value
   const switchedTab = nextFilters === previousFilters && nextTab !== previousTab && userId === previousUserId
+  const switchedCategory = !!previousFilters && nextFilters.category !== previousFilters.category && userId === previousUserId
   keepList.value = switchedTab && feedLoaded.value && !feedError.value && (!pending.value || keepList.value)
   pending.value = true
   if (!import.meta.client) return
@@ -101,7 +103,7 @@ watch([filters, tab, () => auth.user.value?.id], ([nextFilters, nextTab, userId]
     pending.value = false
     keepList.value = false
 
-    if (!switchedTab || feedError.value) return
+    if ((!switchedTab && !switchedCategory) || feedError.value) return
     await nextTick()
     if (version !== requestVersion) return
     listFade = animateMotion(feedResults.value, [{ opacity: 0.25 }, { opacity: 1 }], {
@@ -151,7 +153,9 @@ useSeoMeta({ title:()=>settings.value.title+' · 澄之响',description:()=>sett
       <div class="feed-column">
         <section class="category-grid" aria-label="选择讨论分区"><button v-for="item in categories" :key="item.name" :class="['category-card', item.color, { active: category === item.name }]" :aria-pressed="category === item.name" @click="chooseCategory(category === item.name ? '全部' : item.name)"><span class="category-icon"><AppIcon :name="item.icon" :size="19" /></span><span><strong>{{ item.name }}</strong><small>{{ item.description }}</small></span><AppIcon name="arrowUpRight" :size="14" class="category-arrow" /></button></section>
         <section id="discussions" class="feed-section" aria-labelledby="feed-title">
-          <div class="section-heading"><div><p class="eyebrow">OUR COMMUNITY</p><h2 id="feed-title">{{ route.query.saved ? '我的收藏' : '广场里的新鲜事' }}<span class="heading-dot">。</span></h2></div><button class="write-link" @click="composerOpen = true"><AppIcon name="pen" :size="15" />发起讨论</button></div>
+          <div class="section-heading"><div><p class="eyebrow" v-if="!searchTerm">OUR COMMUNITY</p><h2 id="feed-title">{{ route.query.saved ? '我的收藏' : searchTerm ? '搜索结果' : '广场里的新鲜事' }}<span class="heading-dot">。</span></h2></div><button class="write-link" @click="composerOpen = true"><AppIcon name="pen" :size="15" />发起讨论</button></div>
+          <LazyCatalogSearchResults v-if="searchTerm && !route.query.saved" :query="searchTerm" />
+          <h3 v-if="searchTerm" class="search-post-heading">帖子</h3>
           <div class="feed-toolbar">
             <div ref="tabRail" class="feed-tabs" role="group" aria-label="帖子类型">
               <button v-for="item in tabs" :key="item" :class="{ active: tab === item }" :aria-pressed="tab === item" @click="tab = item">
@@ -175,7 +179,15 @@ useSeoMeta({ title:()=>settings.value.title+' · 澄之响',description:()=>sett
             </div>
           </div>
           <div v-else-if="feedError&&!visiblePosts.length" class="empty-state" role="alert"><p>{{ feedError }}</p><button class="button secondary" @click="retry">重试加载</button></div>
-          <div v-else ref="feedResults" class="post-list" :aria-busy="pending"><PostCard v-for="post in visiblePosts" :key="post.id" :post="post" /><div v-if="!visiblePosts.length" class="empty-state"><AppIcon :name="route.query.saved ? 'bookmark' : 'comment'" :size="32" /><h3>{{ route.query.saved ? '把喜欢的故事收进来' : '这里还在等第一声回响' }}</h3><p>{{ route.query.saved ? '点击帖子旁的收藏图标，就能在这里找到它。' : '换个关键词，或者由你来开启这场讨论。' }}</p><button class="button secondary" @click="composerOpen = true">写一篇帖子<AppIcon name="plus" :size="15" /></button></div></div>
+          <div v-else ref="feedResults" class="post-list" :aria-busy="pending">
+            <PostCard v-for="post in visiblePosts" :key="post.id" :post="post" />
+            <div v-if="!visiblePosts.length" class="empty-state">
+              <AppIcon :name="route.query.saved ? 'bookmark' : 'comment'" :size="32" />
+              <h3>{{ searchTerm ? '没有找到相关帖子' : route.query.saved ? '把喜欢的故事收进来' : '这里还在等第一声回响' }}</h3>
+              <p>{{ route.query.saved ? '点击帖子旁的收藏图标，就能在这里找到它。' : '换个关键词，或者由你来开启这场讨论。' }}</p>
+              <button class="button secondary" @click="composerOpen = true">写一篇帖子<AppIcon name="plus" :size="15" /></button>
+            </div>
+          </div>
           <p v-if="feedError&&visiblePosts.length" class="form-error" role="alert">{{ feedError }}</p><button v-if="hasMore&&!pending" class="load-more" :disabled="loadingFeed" @click="more">{{ loadingFeed?'正在加载…':'再听听更多故事' }}<AppIcon name="chevronDown" :size="16" /></button><p v-else-if="visiblePosts.length&&!pending&&!loadingFeed" class="feed-end"><span></span>故事还在继续，等你写下下一页。<span></span></p>
         </section>
         <NuxtLink to="/awards" class="awards-banner"><div><span class="small-kicker">THE TWELVE ORANGES / VOL. 02</span><h2>新一届十二橙器，等你的喜欢。</h2><p>参与作品提名与投票，也可以重温第一届书单</p></div><span class="awards-banner-mark">12<span><DecorativeSpark /></span></span><span class="round-arrow"><AppIcon name="arrowUpRight" :size="22" /></span></NuxtLink>
@@ -186,6 +198,27 @@ useSeoMeta({ title:()=>settings.value.title+' · 澄之响',description:()=>sett
 </template>
 
 <style scoped>
+.active-filters {
+  padding: 4px 12px;
+  margin-block: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: rgb(var(--liquid-rgb) / 92%);
+  overflow-wrap: anywhere;
+}
+.active-filters, .active-filters > button {
+  font-size: 14px;
+  color: var(--subtle);
+}
+.active-filters > button {
+  min-height: 40px;
+}
+.search-post-heading {
+  margin-bottom: 10px;
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 600;
+}
 @media (scripting: enabled) and (prefers-reduced-motion: no-preference) {
   .hero-polaroid.awaiting-intro:has(> img) {
     opacity: 0;

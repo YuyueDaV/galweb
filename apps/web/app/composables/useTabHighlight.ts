@@ -2,7 +2,7 @@ import type { Ref } from 'vue'
 import { animateMotion } from '~/utils/animate-motion'
 
 export function useTabHighlight(
-  rail: Ref<HTMLDivElement | null>,
+  rail: Ref<HTMLElement | null>,
   highlight: Ref<HTMLSpanElement | null>,
   selected: Ref<string>,
 ) {
@@ -11,7 +11,7 @@ export function useTabHighlight(
 
   function position(animate: boolean) {
     const marker = highlight.value
-    const button = rail.value?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')
+    const button = rail.value?.querySelector<HTMLButtonElement>(':scope > button[aria-pressed="true"]')
     if (!marker || !button?.offsetWidth) return
 
     const next = {

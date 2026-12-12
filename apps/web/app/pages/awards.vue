@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { coverUrl as archiveCoverUrl } from '~/data/forum'
-import { ballotRules, phaseNames, formatAwardTime, formatNominationTime, nominationDisplayName, nominationDisplayReason, nominationDisplaySource, campaignWindowMessage, normalizeWorkTitle, awardVotingMode, findAwardTieGroups } from '~/utils/awards'
+import { ballotRules, phaseNames, formatAwardTime, formatNominationTime, nominationDisplayName, nominationDisplayReason, nominationDisplaySource, campaignWindowMessage, normalizeWorkTitle, awardVotingMode, awardTieBreakVoteLimit, findAwardTieGroups } from '~/utils/awards'
 import type { AwardCandidate } from '~/types/awards'
 import type { AwardArchiveEntry } from '~/types/award-archive'
 import type { BangumiSubject } from '~/types/catalog'
@@ -140,9 +140,23 @@ const nominationWindow = computed(() => campaignWindowMessage(campaign.value, 'n
 const votingWindow = computed(() => campaignWindowMessage(campaign.value, 'voting', now.value))
 const canNominate = computed(() => campaign.value.phase === 'nomination' && !nominationWindow.value)
 const canVote = computed(() => campaign.value.phase === 'voting' && !votingWindow.value)
+const votingSchedule = computed(() => {
+  const { votingStart, votingEnd } = campaign.value
+  if (votingStart && votingEnd) return `${formatAwardTime(votingStart)} — ${formatAwardTime(votingEnd)}`
+  if (votingEnd) return `截止 ${formatAwardTime(votingEnd)}`
+  if (canVote.value) return '进行中 · 截止时间待公布'
+  if (votingStart) return `开始 ${formatAwardTime(votingStart)}`
+  return '时间待公布'
+})
 const rules = computed(() => ballotRules(campaign.value))
 const weighted = computed(() => campaign.value.votingRule === 'weighted-v1')
 const tieBreak = computed(() => awardVotingMode(campaign.value) === 'tie-break')
+const tieBreakVoteGuide = computed(() => {
+  const limits = new Set(campaign.value.tieBreakGroups?.map(awardTieBreakVoteLimit))
+  return limits.size === 1
+    ? `每人每组最多选择 ${[...limits][0]} 部作品，每部最多投 1 票。`
+    : '按各组标明的上限选择作品，每部最多投 1 票。'
+})
 const unresolvedTies = computed(() => findAwardTieGroups(results.value))
 const ended = computed(() => ['results', 'archived'].includes(campaign.value.phase))
 const showRankingTab = computed(() => campaign.value.phase === 'voting' || ended.value)
@@ -197,7 +211,7 @@ const archiveEntries = computed<AwardArchiveEntry[]>(() =>
 )
 const title = computed(() =>
   campaign.value.phase === 'voting' && tieBreak.value
-    ? ['同票的故事，', '再为喜欢投一票。']
+    ? ['同票的故事，', '由你决定顺序。']
     : campaign.value.phase === 'voting'
     ? ['把你的喜欢，', '交给这一票。']
     : ended.value
@@ -379,7 +393,7 @@ async function withdrawBallot() {
             <button v-if="canNominate" class="button primary" @click="openNomination()">
               <AppIcon name="plus" :size="17" />提名我喜欢的作品</button
             ><a v-else-if="canVote" :href="tieBreak ? '#award-tie-break' : '#award-candidates'" class="button primary"
-              >为喜欢的作品投票<AppIcon name="arrowRight" :size="17" /></a
+              >{{ tieBreak ? '参与本轮加赛' : '为喜欢的作品投票' }}<AppIcon name="arrowRight" :size="17" /></a
             ><a v-else-if="ended" href="#award-results" class="button primary"
               >查看本届结果<AppIcon name="trophy" :size="17" /></a
             ><span v-else class="award-pending-text"
@@ -427,9 +441,7 @@ async function withdrawBallot() {
                   ? `${formatAwardTime(campaign.nominationStart)} — ${formatAwardTime(campaign.nominationEnd)}`
                   : '时间待公布'
                 : index === 1
-                  ? campaign.votingStart
-                    ? `${formatAwardTime(campaign.votingStart)} — ${formatAwardTime(campaign.votingEnd)}`
-                    : '时间待公布'
+                  ? votingSchedule
                   : '投票结束后，由管理员公布'
             }}</span>
           </div>
@@ -442,8 +454,8 @@ async function withdrawBallot() {
         <div class="award-main">
           <section v-if="campaign.phase === 'voting'" class="award-live-summary" aria-label="投票进度">
             <h2>{{ tieBreak ? `同票加赛 · 第 ${campaign.votingRound} 轮` : campaign.votingRound === 2 ? '二次投票 · 补足入选名额' : '首轮投票' }}</h2>
-            <p>有效得分作品 {{ qualifiedCount }} / {{ campaign.winnerCount }} 部 · 分数每 15 秒更新。</p>
-            <p v-if="tieBreak">仅对本轮同票作品投票，每组每人一票；已分出的名次保留，直到全部有效得分作品的位次唯一后公布结果。</p>
+            <p>已有 {{ qualifiedCount }} 部作品得分 · 计划入选 {{ campaign.winnerCount }} 部。分数每 15 秒更新。</p>
+            <p v-if="tieBreak">本轮只对同票作品投票。{{ tieBreakVoteGuide }}已分出的名次保留，仍同票的作品继续加赛。</p>
             <p v-else-if="campaign.votingRound === 2">首轮 {{ campaign.lockedCandidateIds?.length || 0 }} 部已得分作品保留，仅可对其余已提名作品补投。</p>
             <p v-if="!tieBreak && campaign.votingRound === 2 && !awards.votingCandidates.value.length" role="status">所有提名作品均已得分，目前没有可补投的作品。现有提名不足计划名额时，最终只能公布实际有效作品。</p>
             <button class="button secondary" @click="awards.initialize">刷新分数</button>
@@ -774,7 +786,7 @@ async function withdrawBallot() {
                 <div>
                   <strong>为心中的作品投票</strong>
                   <p>
-                  <template v-if="tieBreak">每组按标明的上限选作品，每部最多投 1 票。加赛决定各组位次，仍同票就继续加赛。</template><template v-else-if="weighted"
+                  <template v-if="tieBreak">{{ tieBreakVoteGuide }}加赛决定各组位次，仍同票就继续加赛。</template><template v-else-if="weighted"
                       >欢迎投票！真爱票最多 {{ rules.loveLimit }} 张、各 {{ rules.lovePoints }} 分，喜爱票最多
                       {{ rules.likeLimit }} 张、各
                       {{ rules.likePoints }} 分，作品不得重复；推荐词选填，每个已投作品最多一份，各额外加

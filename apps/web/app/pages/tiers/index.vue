@@ -5,6 +5,8 @@ const { data, error, refresh } = await useAsyncData('public-tier-lists', () =>
   api<TierList[]>('/api/tier-lists'),
 )
 const mode = ref('all')
+const tabPanel = ref<HTMLDivElement | null>(null)
+useTabPanelMotion(mode, () => tabPanel.value)
 const visible = computed(() =>
   (data.value || []).filter((list) => mode.value === 'all' || list.mode === mode.value),
 )
@@ -20,7 +22,7 @@ useSeoMeta({ title: '同好会 Tier 榜单 · 澄之响' })
       </div>
       <NuxtLink to="/works">回到作品书架</NuxtLink>
     </header>
-    <div class="catalog-actions">
+    <div class="catalog-actions tab-rail tab-rail-clear" role="group" aria-label="榜单筛选">
       <NuxtLink to="/tiers/mine" class="button primary">制作我的个人 Tier 榜</NuxtLink
       ><button
         v-for="item in [
@@ -35,22 +37,25 @@ useSeoMeta({ title: '同好会 Tier 榜单 · 澄之响' })
       >
         {{ item.name }}
       </button>
+      <TabHighlight :selected="mode" />
     </div>
     <p v-if="error" class="form-error" role="alert">榜单未能加载。<button @click="refresh()">重试</button></p>
-    <div class="member-library">
-      <NuxtLink v-for="list in visible" :key="list.id" :to="'/tiers/' + list.id" class="experience-card"
-        ><h2>{{ list.title }}</h2>
-        <p class="entry-copy">{{ list.description || '一份来自同好会的作品分层推荐。' }}</p>
-        <p v-if="list.author" class="tier-author">
-          <UserAvatar :src="list.author.avatarUrl" :name="list.author.name" />{{ list.author.name }}的个人选择
-        </p>
-        <span class="catalog-help"
-          >{{ list.mode === 'personal' ? '个人榜单' : `${list.participants || 0} 人参与` }} ·
-          {{ list.rows.length }} 个分层 ·
-          {{ list.rows.reduce((total, row) => total + row.workIds.length, 0) }} 部作品 ↗</span
-        ></NuxtLink
-      >
+    <div ref="tabPanel">
+      <div class="member-library">
+        <NuxtLink v-for="list in visible" :key="list.id" :to="'/tiers/' + list.id" class="experience-card"
+          ><h2>{{ list.title }}</h2>
+          <p class="entry-copy">{{ list.description || '一份来自同好会的作品分层推荐。' }}</p>
+          <p v-if="list.author" class="tier-author">
+            <UserAvatar :src="list.author.avatarUrl" :name="list.author.name" />{{ list.author.name }}的个人选择
+          </p>
+          <span class="catalog-help"
+            >{{ list.mode === 'personal' ? '个人榜单' : `${list.participants || 0} 人参与` }} ·
+            {{ list.rows.length }} 个分层 ·
+            {{ list.rows.reduce((total, row) => total + row.workIds.length, 0) }} 部作品 ↗</span
+          ></NuxtLink
+        >
+      </div>
+      <p v-if="!error && !visible.length" class="empty-state">暂时没有匹配的公开 Tier 榜单。</p>
     </div>
-    <p v-if="!error && !visible.length" class="empty-state">暂时没有匹配的公开 Tier 榜单。</p>
   </div>
 </template>

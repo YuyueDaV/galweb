@@ -39,6 +39,8 @@ const contentTotal = computed(() =>
   tab.value === 'posts' ? posts.value?.total || 0 : replies.value?.total || 0,
 )
 const pageCount = computed(() => Math.max(1, Math.ceil(contentTotal.value / 12)))
+const tabPanel = ref<HTMLDivElement | null>(null)
+useTabPanelMotion(() => `${tab.value}:${contentPending.value}`, () => tabPanel.value)
 watch(tab, () => (page.value = 1))
 useSeoMeta({
   title: () => `${profile.value?.nickname || '用户主页'} · 澄之响`,
@@ -75,7 +77,7 @@ useSeoMeta({
       </dl>
     </header>
 
-    <nav class="experience-tabs member-tabs" aria-label="用户主页内容">
+    <nav class="experience-tabs member-tabs tab-rail" aria-label="用户主页内容">
       <button
         v-for="item in tabs"
         :id="'member-tab-' + item.id"
@@ -86,9 +88,10 @@ useSeoMeta({
       >
         {{ item.name }}
       </button>
+      <TabHighlight :selected="tab" />
     </nav>
 
-    <div class="member-content member-card" :aria-busy="contentPending">
+    <div ref="tabPanel" class="member-content member-card" :aria-busy="contentPending">
       <p v-if="contentPending" class="member-loading" role="status">
         正在加载{{ tab === 'posts' ? '帖子' : '回复' }}…
       </p>

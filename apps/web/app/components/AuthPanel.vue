@@ -2,12 +2,15 @@
 const auth = useAuth()
 const { loginOpen, notify } = useForum()
 const mode = ref<'login' | 'register' | 'reset'>('login')
+const authContent = ref<HTMLDivElement | null>(null)
+useTabPanelMotion(mode, () => authContent.value, { resize: true })
 const username = ref('')
 const nickname = ref('')
 const email = ref('')
 const password = ref('')
 const confirmPassword = ref('')
 const showPassword = ref(false)
+const showConfirmPassword = ref(false)
 const code = ref('')
 const challengeId = ref('')
 const error = ref('')
@@ -33,10 +36,14 @@ watch(mode, () => {
   password.value = ''
   confirmPassword.value = ''
   showPassword.value = false
+  showConfirmPassword.value = false
 })
 watch(loginOpen, (open) => {
   if (open && auth.loginNotice.value) mode.value = 'login'
-  if (!open) showPassword.value = false
+  if (!open) {
+    showPassword.value = false
+    showConfirmPassword.value = false
+  }
 }, { flush: 'sync' })
 
 async function send() {
@@ -140,72 +147,80 @@ async function logout() {
       <p v-if="mode === 'login' && auth.loginNotice.value" class="login-required-notice" role="status">
         <AppIcon name="info" :size="18" />{{ auth.loginNotice.value }}
       </p>
-      <div class="auth-tabs" role="group" aria-label="账号操作">
+      <div class="auth-tabs tab-rail" role="group" aria-label="账号操作">
         <button type="button" :disabled="busy" :aria-pressed="mode === 'login'" @click="mode = 'login'">登录</button>
         <button type="button" :disabled="busy" :aria-pressed="mode === 'register'" @click="mode = 'register'">邮箱注册</button>
         <button type="button" :disabled="busy" :aria-pressed="mode === 'reset'" @click="mode = 'reset'">找回密码</button>
+        <TabHighlight :selected="mode" />
       </div>
       <div v-if="error || success" class="auth-feedback" :class="{ 'is-error': error }" :role="error ? 'alert' : 'status'" aria-atomic="true">
         {{ error || success }}
       </div>
-      <form class="auth-form" :aria-busy="busy" @submit.prevent="submit">
-        <div v-if="mode !== 'reset'" class="auth-fields" :class="{ 'auth-fields-paired': mode === 'register' }">
-          <div class="auth-field">
-            <label for="auth-username">{{ mode === 'register' ? '用户名' : '用户名或邮箱' }}</label>
-            <input
-              id="auth-username" v-model="username" required autofocus
-              :minlength="mode === 'register' ? 3 : 1" :maxlength="mode === 'register' ? 24 : 254"
-              :aria-describedby="mode === 'register' ? 'username-help' : undefined"
-              autocomplete="username" autocapitalize="none" spellcheck="false"
-              :placeholder="mode === 'register' ? '3–24 位中文、字母、数字或下划线' : '输入用户名或注册邮箱'"
-            />
-            <small v-if="mode === 'register'" id="username-help">用于登录，注册后不可修改。</small>
-          </div>
-          <div v-if="mode === 'register'" class="auth-field">
-            <label for="auth-nickname">昵称 <small>选填</small></label>
-            <input id="auth-nickname" v-model="nickname" maxlength="24" autocomplete="nickname" placeholder="输入社区显示的名字" aria-describedby="nickname-help" />
-            <small id="nickname-help">留空则使用用户名，之后可以修改。</small>
-          </div>
-        </div>
-        <div v-if="mode !== 'login'" class="auth-field">
-          <label for="auth-email">邮箱</label>
-          <input id="auth-email" v-model="email" type="email" required autocomplete="email" maxlength="254" placeholder="输入邮箱地址" />
-        </div>
-        <div class="auth-fields" :class="{ 'auth-fields-paired': mode !== 'login' }">
-          <div class="auth-field">
-            <label for="auth-password">{{ mode === 'reset' ? '新密码' : '密码' }}</label>
-            <div class="auth-password">
+      <div ref="authContent" class="auth-content">
+        <form class="auth-form" :aria-busy="busy" @submit.prevent="submit">
+          <div v-if="mode !== 'reset'" class="auth-fields" :class="{ 'auth-fields-paired': mode === 'register' }">
+            <div class="auth-field">
+              <label for="auth-username">{{ mode === 'register' ? '用户名' : '用户名或邮箱' }}</label>
               <input
-                id="auth-password" v-model="password" :type="showPassword ? 'text' : 'password'" required
-                :minlength="mode === 'login' ? 1 : 12" maxlength="128"
-                :autocomplete="mode === 'login' ? 'current-password' : 'new-password'"
-                :placeholder="mode === 'login' ? '输入密码' : '12–128 个字符'"
+                id="auth-username" v-model="username" required autofocus
+                :minlength="mode === 'register' ? 3 : 1" :maxlength="mode === 'register' ? 24 : 254"
+                :aria-describedby="mode === 'register' ? 'username-help' : undefined"
+                autocomplete="username" autocapitalize="none" spellcheck="false"
+                :placeholder="mode === 'register' ? '3–24 位中文、字母、数字或下划线' : '输入用户名或注册邮箱'"
               />
-              <button type="button" :aria-label="showPassword ? '隐藏密码' : '显示密码'" @click="showPassword = !showPassword">
-                {{ showPassword ? '隐藏' : '显示' }}
-              </button>
+              <small v-if="mode === 'register'" id="username-help">用于登录，注册后不可修改。</small>
+            </div>
+            <div v-if="mode === 'register'" class="auth-field">
+              <label for="auth-nickname">昵称 <small>选填</small></label>
+              <input id="auth-nickname" v-model="nickname" maxlength="24" autocomplete="nickname" placeholder="输入社区显示的名字" aria-describedby="nickname-help" />
+              <small id="nickname-help">留空则使用用户名，之后可以修改。</small>
             </div>
           </div>
           <div v-if="mode !== 'login'" class="auth-field">
-            <label for="auth-confirm-password">确认密码</label>
-            <input id="auth-confirm-password" v-model="confirmPassword" :type="showPassword ? 'text' : 'password'" required minlength="12" maxlength="128" autocomplete="new-password" :aria-invalid="mismatched" placeholder="再次输入密码" />
+            <label for="auth-email">邮箱</label>
+            <input id="auth-email" v-model="email" type="email" required autocomplete="email" maxlength="254" placeholder="输入邮箱地址" />
           </div>
-        </div>
-        <p v-if="mismatched" class="form-error" role="alert">两次输入的密码不一致。</p>
-        <div v-if="mode !== 'login'" class="auth-field">
-          <label for="auth-code">验证码</label>
-          <div class="verification-row">
-            <input id="auth-code" v-model="code" required pattern="[0-9]{6}" maxlength="6" inputmode="numeric" autocomplete="one-time-code" placeholder="6 位邮箱验证码" />
-            <button type="button" class="button secondary" :disabled="busy || cooldown > 0 || !email" @click="send">
-              {{ cooldown ? `${cooldown} 秒后重发` : '发送验证码' }}
-            </button>
+          <div class="auth-fields" :class="{ 'auth-fields-paired': mode !== 'login' }">
+            <div class="auth-field">
+              <label for="auth-password">{{ mode === 'reset' ? '新密码' : '密码' }}</label>
+              <div class="auth-password">
+                <input
+                  id="auth-password" v-model="password" :type="showPassword ? 'text' : 'password'" required
+                  :minlength="mode === 'login' ? 1 : 12" maxlength="128"
+                  :autocomplete="mode === 'login' ? 'current-password' : 'new-password'"
+                  :placeholder="mode === 'login' ? '输入密码' : '12–128 个字符'"
+                />
+                <button type="button" aria-controls="auth-password" :aria-label="showPassword ? '隐藏密码' : '显示密码'" @click="showPassword = !showPassword">
+                  <AppIcon :name="showPassword ? 'eyeOff' : 'eye'" :size="18" />
+                </button>
+              </div>
+            </div>
+            <div v-if="mode !== 'login'" class="auth-field">
+              <label for="auth-confirm-password">确认密码</label>
+              <div class="auth-password">
+                <input id="auth-confirm-password" v-model="confirmPassword" :type="showConfirmPassword ? 'text' : 'password'" required minlength="12" maxlength="128" autocomplete="new-password" :aria-invalid="mismatched" placeholder="再次输入密码" />
+                <button type="button" aria-controls="auth-confirm-password" :aria-label="showConfirmPassword ? '隐藏确认密码' : '显示确认密码'" @click="showConfirmPassword = !showConfirmPassword">
+                  <AppIcon :name="showConfirmPassword ? 'eyeOff' : 'eye'" :size="18" />
+                </button>
+              </div>
+            </div>
           </div>
-        </div>
-        <button type="submit" class="button primary auth-submit" :disabled="busy || mismatched || (mode !== 'login' && !challengeId)">
-          {{ busy ? '处理中…' : mode === 'register' ? '注册账号' : mode === 'reset' ? '重置密码' : '登录' }}
-        </button>
-      </form>
-      <SocialLoginButtons v-if="mode === 'login'" />
+          <p v-if="mismatched" class="form-error" role="alert">两次输入的密码不一致。</p>
+          <div v-if="mode !== 'login'" class="auth-field">
+            <label for="auth-code">验证码</label>
+            <div class="verification-row">
+              <input id="auth-code" v-model="code" required pattern="[0-9]{6}" maxlength="6" inputmode="numeric" autocomplete="one-time-code" placeholder="6 位邮箱验证码" />
+              <button type="button" class="button secondary" :disabled="busy || cooldown > 0 || !email" @click="send">
+                {{ cooldown ? `${cooldown} 秒后重发` : '发送验证码' }}
+              </button>
+            </div>
+          </div>
+          <button type="submit" class="button primary auth-submit" :disabled="busy || mismatched || (mode !== 'login' && !challengeId)">
+            {{ busy ? '处理中…' : mode === 'register' ? '注册账号' : mode === 'reset' ? '重置密码' : '登录' }}
+          </button>
+        </form>
+        <SocialLoginButtons v-if="mode === 'login'" />
+      </div>
     </template>
   </div>
 </template>
@@ -213,9 +228,9 @@ async function logout() {
 <style scoped>
 .auth-panel {
   --auth-accent: #a64823;
-  --auth-action: #ac4d27;
-  --auth-action-hover: #943e1e;
-  --auth-action-ink: #fffaf4;
+  --auth-action: var(--orange);
+  --auth-action-hover: #e48553;
+  --auth-action-ink: #2b1b12;
   --auth-error: #992f24;
   text-align: left;
 }
@@ -223,7 +238,6 @@ html[data-theme='dark'] .auth-panel {
   --auth-accent: #f2aa7d;
   --auth-action: #e99d73;
   --auth-action-hover: #f4b591;
-  --auth-action-ink: #2b1b12;
   --auth-error: #ffa799;
 }
 .auth-heading {
@@ -248,6 +262,10 @@ html[data-theme='dark'] .auth-panel {
   overflow-wrap: anywhere;
 }
 .auth-tabs {
+  --tab-highlight-border: var(--line);
+  --tab-highlight-radius: 10px;
+  --tab-highlight-background: var(--surface);
+  --tab-highlight-shadow: 0 2px 6px rgb(0 0 0 / 5%);
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 4px;
@@ -322,15 +340,21 @@ html[data-theme='dark'] .auth-panel {
   position: relative;
 }
 .auth-form .auth-password input {
-  padding-inline-end: 66px;
+  padding-inline-end: 54px;
+}
+.auth-password input::-ms-reveal {
+  display: none;
 }
 .auth-password button {
   position: absolute;
-  inset: 2px 2px 2px auto;
-  min-width: 58px;
+  inset-block: 1px;
+  inset-inline-end: 1px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  padding: 0;
   border-radius: 10px;
   color: var(--subtle);
-  font-size: 13px;
 }
 .auth-password button:hover {
   background: var(--hero);

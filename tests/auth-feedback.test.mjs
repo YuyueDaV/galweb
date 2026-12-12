@@ -13,9 +13,9 @@ new Function('require','exports',transpile(compileTemplate({source:descriptor.te
 function panel(t){
  const scope=vue.effectScope(),requests=[],notifications=[],loginOpen=vue.ref(true)
  const auth={user:vue.ref(null),loginNotice:vue.ref(''),request:(url,body)=>new Promise((resolve,reject)=>requests.push({url,body,resolve,reject})),login:async()=>{throw new Error('账号或密码不正确。')}}
- const bindings=scope.run(()=>new Function('ref','computed','watch','onBeforeUnmount','useAuth','useForum',transpile(descriptor.scriptSetup.content)+'\nreturn {auth,loginOpen,mode,panelTitle,username,nickname,email,password,confirmPassword,showPassword,code,challengeId,error,success,busy,cooldown,mismatched,send,submit,logout}')(vue.ref,vue.computed,vue.watch,callback=>t.after(callback),()=>auth,()=>({loginOpen,notify:message=>notifications.push(message)})))
+ const bindings=scope.run(()=>new Function('ref','computed','watch','onBeforeUnmount','useAuth','useForum','useTabPanelMotion',transpile(descriptor.scriptSetup.content)+'\nreturn {auth,loginOpen,mode,panelTitle,authContent,username,nickname,email,password,confirmPassword,showPassword,showConfirmPassword,code,challengeId,error,success,busy,cooldown,mismatched,send,submit,logout}')(vue.ref,vue.computed,vue.watch,callback=>t.after(callback),()=>auth,()=>({loginOpen,notify:message=>notifications.push(message)}),()=>{}))
  t.after(()=>scope.stop())
- const html=()=>renderToString(vue.createSSRApp({setup:()=>bindings,render:templateModule.exports.render,components:{ClubMark:{render:()=>null},AppIcon:{render:()=>null},UserAvatar:{render:()=>null},NuxtLink:{render:()=>null},SocialLoginButtons:{render:()=>null}}}))
+ const html=()=>renderToString(vue.createSSRApp({setup:()=>bindings,render:templateModule.exports.render,components:{ClubMark:{render:()=>null},AppIcon:{render:()=>null},UserAvatar:{render:()=>null},NuxtLink:{render:()=>null},SocialLoginButtons:{render:()=>null},TabHighlight:{render:()=>null}}}))
  return {...bindings,requests,notifications,html}
 }
 
@@ -23,12 +23,19 @@ test('注册发码和注册完成的提示在弹窗内显示，切换登录后�
  const p=panel(t)
  p.mode.value='register';p.email.value='tester@example.com';p.username.value='tester';p.nickname.value='  橙子同好  '
  assert.match(await p.html(),/id="auth-nickname"/)
+ p.showPassword.value=true
+ assert.match(await p.html(),/id="auth-password" type="text"/)
+ assert.match(await p.html(),/id="auth-confirm-password" type="password"/)
+ p.showPassword.value=false;p.showConfirmPassword.value=true
+ assert.match(await p.html(),/id="auth-password" type="password"/)
+ assert.match(await p.html(),/id="auth-confirm-password" type="text"/)
  const sending=p.send();p.requests.shift().resolve({challengeId:'challenge',retryAfter:60,message:'验证码已发送，请检查邮箱。'});await sending
  assert.match(await p.html(),/class="auth-feedback" role="status"[^>]*>验证码已发送/)
  assert.equal(p.challengeId.value,'challenge');assert.equal(p.cooldown.value,60)
  p.password.value=p.confirmPassword.value='long-test-password';p.code.value='123456'
  const registering=p.submit();assert.equal(p.requests[0].url,'/auth/register');assert.equal(p.requests[0].body.nickname,'橙子同好');p.requests.shift().resolve({});await registering;await vue.nextTick()
  assert.equal(p.mode.value,'login');assert.equal(p.password.value,'')
+ assert.equal(p.showConfirmPassword.value,false)
  assert.match(await p.html(),/class="auth-feedback" role="status"[^>]*>注册成功，请使用用户名或邮箱和密码登录。/)
  assert.deepEqual(p.notifications,[])
  p.mode.value='register';assert.equal(p.success.value,'')
