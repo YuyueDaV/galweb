@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
+    />
+    <title>提交审查 · Galweb</title>
+    <style>
+      /*STYLE*/
+    </style>
+  </head>
+  <body>
+    <header>
+      <svg
+        viewBox="0 0 32 32"
+        width="36"
+        height="36"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        aria-hidden="true"
+      >
+        <circle cx="10" cy="8" r="3" />
+        <circle cx="10" cy="24" r="3" />
+        <circle cx="23" cy="8" r="3" />
+        <path d="M10 11v10m13-10c0 9-13 3-13 10" />
+      </svg>
+      <strong>galweb</strong><span>提交审查</span><small id="time"></small>
+    </header>
+    <main>
+      <aside>
+        <h2>分支</h2>
+        <nav id="branches" aria-label="选择分支"></nav>
+        <p id="sync"></p>
+        <h2>最近提交 <small id="total"></small></h2>
+        <input
+          id="filter"
+          type="search"
+          placeholder="搜索提交、作者或文件"
+          aria-label="搜索提交、作者或文件"
+        />
+        <div id="history"></div>
+      </aside>
+      <section id="review" aria-label="提交内容">
+        <div class="intro">
+          <div class="meta">
+            <button id="copy" title="复制完整提交哈希"></button><span id="author"></span
+            ><span id="date"></span>
+          </div>
+          <h1 id="title"></h1>
+          <div class="stats">
+            <span id="count"></span><b id="added" class="plus"></b><b id="deleted" class="minus"></b
+            ><span id="done"></span><progress id="progress" aria-label="文件审查进度"></progress>
+          </div>
+        </div>
+        <div class="workspace">
+          <div id="files" aria-label="改动文件"></div>
+          <article>
+            <div class="tools">
+              <strong id="path"></strong>
+              <label><input type="checkbox" id="wrap" checked />自动换行</label>
+              <label><input type="checkbox" id="only" />仅看改动</label>
+              <button id="mark"></button>
+            </div>
+            <div id="patch" class="wrap" tabindex="0" aria-label="代码差异"></div>
+          </article>
+        </div>
+      </section>
+    </main>
+    <footer>
+      <span>本地只读快照 · 各分支最近 20 次提交 · 重新运行 review.cmd 更新</span
+      ><span id="notice" role="status"></span>
+    </footer>
+    <script id="snapshot" type="application/json">
+      <!--DATA-->
+    </script>
+    <script>
+      /*SCRIPT*/
+    </script>
+  </body>
+</html>
