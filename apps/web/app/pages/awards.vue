@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { coverUrl as archiveCoverUrl } from '~/data/forum'
-import { ballotRules, phaseNames, formatAwardTime, formatNominationTime, nominationDisplayName, nominationDisplayReason, nominationDisplaySource, campaignWindowMessage, normalizeWorkTitle, awardVotingMode, awardTieBreakVoteLimit, findAwardTieGroups } from '~/utils/awards'
+import { ballotRules, phaseNames, formatAwardTime, formatNominationTime, nominationDisplayName, nominationDisplayReason, nominationDisplaySource, campaignWindowMessage, normalizeWorkTitle, awardVotingMode, awardTieBreakVoteLimit, findAwardTieGroups, requiresAwardTieBreak } from '~/utils/awards'
 import type { AwardCandidate } from '~/types/awards'
 import type { AwardArchiveEntry } from '~/types/award-archive'
 import type { BangumiSubject } from '~/types/catalog'
@@ -151,15 +151,26 @@ const votingSchedule = computed(() => {
 const rules = computed(() => ballotRules(campaign.value))
 const weighted = computed(() => campaign.value.votingRule === 'weighted-v1')
 const tieBreak = computed(() => awardVotingMode(campaign.value) === 'tie-break')
+const tieBreakOrderGuide = computed(() =>
+  campaign.value.tieBreakGroups?.some((group) => group.pooled)
+    ? '合池按本轮票数排序，同票时原始得分高的作品在前。其他组单独计票。'
+    : '加赛只决定各组内的名次。',
+)
 const tieBreakVoteGuide = computed(() => {
   const limits = new Set(campaign.value.tieBreakGroups?.map(awardTieBreakVoteLimit))
   return limits.size === 1
     ? `每人每组最多选择 ${[...limits][0]} 部作品，每部最多投 1 票。`
     : '按各组标明的上限选择作品，每部最多投 1 票。'
 })
-const unresolvedTies = computed(() => findAwardTieGroups(results.value))
+const tiedRanks = computed(() => new Map(findAwardTieGroups(results.value).map((group) => [
+  group.rank, requiresAwardTieBreak(group, campaign.value.winnerCount) ? '待加赛' : '并列',
+] as const)))
+const pendingTies = computed(() => [...tiedRanks.value.values()].includes('待加赛'))
 const ended = computed(() => ['results', 'archived'].includes(campaign.value.phase))
-const showRankingTab = computed(() => campaign.value.phase === 'voting' || ended.value)
+const hideTieBreakScores = computed(() =>
+  campaign.value.phase === 'voting' && tieBreak.value && !identity.can('campaign.manage'),
+)
+const showRankingTab = computed(() => (campaign.value.phase === 'voting' && !hideTieBreakScores.value) || ended.value)
 const positionTabHighlight = useTabHighlight(tabRail, tabHighlight, tab)
 let panelAnimation: Animation | undefined
 
@@ -204,8 +215,9 @@ const archiveEntries = computed<AwardArchiveEntry[]>(() =>
       coverRank: item.coverRank,
       to: work ? `/works/${work.rank}` : undefined,
       votes: item.votes,
-      tied: winners.value.some((other) => other.id !== item.id && other.rank === item.rank),
-      tieBreakSummary: item.tieBreakScores?.length ? `第 ${item.tieBreakScores.at(-1)!.round} 轮加赛 ${item.tieBreakScores.at(-1)!.votes} 票` : undefined,
+      tied: tiedRanks.value.get(item.rank) === '待加赛',
+      sharedRank: tiedRanks.value.get(item.rank) === '并列',
+      tieBreakSummary: item.tieBreakScores?.map(score => `第 ${score.round} 轮加赛 ${score.votes} 票`).join(' · '),
     }
   }),
 )
@@ -375,7 +387,7 @@ async function withdrawBallot() {
         :ballot-count="awards.ballotCount.value"
         :winner-count="campaign.winnerCount"
         :weighted="weighted"
-        :pending-ties="unresolvedTies.length > 0"
+        :pending-ties="pendingTies"
       />
       <section v-else class="award-hero">
         <div>
@@ -455,7 +467,7 @@ async function withdrawBallot() {
           <section v-if="campaign.phase === 'voting'" class="award-live-summary" aria-label="投票进度">
             <h2>{{ tieBreak ? `同票加赛 · 第 ${campaign.votingRound} 轮` : campaign.votingRound === 2 ? '二次投票 · 补足入选名额' : '首轮投票' }}</h2>
             <p>已有 {{ qualifiedCount }} 部作品得分 · 计划入选 {{ campaign.winnerCount }} 部。分数每 15 秒更新。</p>
-            <p v-if="tieBreak">本轮只对同票作品投票。{{ tieBreakVoteGuide }}已分出的名次保留，仍同票的作品继续加赛。</p>
+            <p v-if="tieBreak">{{ tieBreakVoteGuide }}{{ tieBreakOrderGuide }}仅影响前三名或入选资格的并列需继续加赛。</p>
             <p v-else-if="campaign.votingRound === 2">首轮 {{ campaign.lockedCandidateIds?.length || 0 }} 部已得分作品保留，仅可对其余已提名作品补投。</p>
             <p v-if="!tieBreak && campaign.votingRound === 2 && !awards.votingCandidates.value.length" role="status">所有提名作品均已得分，目前没有可补投的作品。现有提名不足计划名额时，最终只能公布实际有效作品。</p>
             <button class="button secondary" @click="awards.initialize">刷新分数</button>
@@ -464,6 +476,7 @@ async function withdrawBallot() {
             v-if="tieBreak && (campaign.phase === 'voting' || tab === 'ballot')"
             :key="campaign.id + ':' + campaign.votingRound"
             :enabled="canVote"
+            :hide-scores="hideTieBreakScores"
           />
           <section v-if="ended && !archived" id="award-results" class="award-results-section">
             <div class="section-heading">
@@ -480,7 +493,7 @@ async function withdrawBallot() {
             </div>
             <div v-else class="award-result-list">
               <article v-for="item in winners" :key="item.id" class="award-result-row">
-                <span class="award-result-rank">{{ winners.some(other => other.id !== item.id && other.rank === item.rank) ? '待加赛' : String(item.rank).padStart(2, '0') }}</span>
+                <span class="award-result-rank">{{ tiedRanks.get(item.rank) === '待加赛' ? '待加赛' : String(item.rank).padStart(2, '0') }}</span>
                 <div class="award-result-cover">
                   <SafeImage
                     v-if="item.coverRank"
@@ -495,8 +508,8 @@ async function withdrawBallot() {
                     }}<small v-if="weighted">
                       · 真爱 {{ item.loveVotes || 0 }} · 喜爱 {{ item.likeVotes || 0 }} · 推荐词
                       {{ item.recommendationCount || 0 }}</small
-                    ><span v-if="winners.some((other) => other.id !== item.id && other.rank === item.rank)">
-                      · 待同票加赛</span
+                    ><span v-if="tiedRanks.has(item.rank)">
+                      · {{ tiedRanks.get(item.rank) }}</span
                     ></span
                   >
                 </div>
@@ -507,7 +520,7 @@ async function withdrawBallot() {
               </article>
             </div>
             <p class="award-small-note">
-              同票作品需继续加赛，直到名次唯一后才能公布或归档；原始得分保留，加赛仅决定组内顺序。
+              加赛保留原始得分，只调整组内名次。未影响前三名或入选资格的作品可以并列。
             </p>
             <p v-if="qualifiedCount < campaign.winnerCount" class="award-small-note">已完成二次投票，有效得分作品共 {{ qualifiedCount }} 部，少于计划的 {{ campaign.winnerCount }} 部；按实际结果公布。</p>
           </section>
@@ -609,7 +622,12 @@ async function withdrawBallot() {
                       <span>{{ item.studio || '成员推荐' }}</span>
                       <h3>{{ item.title }}</h3>
                       <p>{{ item.nominations[0] ? nominationDisplayReason(item.nominations[0]) : '' }}</p>
-                      <p v-if="campaign.phase === 'voting' || ended" class="award-live-score">{{ tieBreak ? '原得分 ' : '' }}{{ resultById.get(item.id)?.votes || 0 }} {{ weighted ? '分' : '票' }}<span v-if="(resultById.get(item.id)?.votes||0)>0"> · 第 {{ resultById.get(item.id)?.rank }} 名</span><span v-if="isLocked(item.id) && !tieBreak"> · 首轮已保留</span><span v-if="tieBreak && campaign.tieBreakGroups?.some(group => group.candidateIds.includes(item.id))"> · 本轮加赛 {{ resultById.get(item.id)?.tieBreakScores?.find(score => score.round === campaign.votingRound)?.votes || 0 }} 票</span></p>
+                      <p v-if="campaign.phase === 'voting' || ended" class="award-live-score">
+                        {{ tieBreak ? '原得分 ' : '' }}{{ resultById.get(item.id)?.votes || 0 }} {{ weighted ? '分' : '票' }}
+                        <span v-if="!hideTieBreakScores && (resultById.get(item.id)?.votes || 0) > 0"> · 第 {{ resultById.get(item.id)?.rank }} 名</span>
+                        <span v-if="isLocked(item.id) && !tieBreak"> · 首轮已保留</span>
+                        <span v-if="!hideTieBreakScores && tieBreak && campaign.tieBreakGroups?.some(group => group.candidateIds.includes(item.id))"> · 本轮加赛 {{ resultById.get(item.id)?.tieBreakScores?.find(score => score.round === campaign.votingRound)?.votes || 0 }} 票</span>
+                      </p>
                       <p v-if="item.nominations.some(n=>n.informationSource)" class="award-information-source">资料来源：{{ item.nominations.find(n=>n.informationSource)?.informationSource }}</p>
                       <details class="award-public-details">
                         <summary>提名人：{{ item.nominations.map(nominationDisplayName).join('、') }}</summary>
@@ -638,7 +656,7 @@ async function withdrawBallot() {
                     </div>
                   </article></div
               ></template>
-              <AwardLiveRanking v-else-if="tab==='ranking'" :results="results" :candidates="candidates" :weighted="weighted" :ended="ended" :archived="campaign.phase==='archived'" :updated-at="awards.lastUpdated.value" :busy="liveRefreshing" :error="liveError" :query="search" :recommendations="campaign.edition >= 2 && ended ? awards.recommendations.value : []" @refresh="refreshScores" />
+              <AwardLiveRanking v-else-if="tab==='ranking' && showRankingTab" :results="results" :candidates="candidates" :weighted="weighted" :ended="ended" :archived="campaign.phase==='archived'" :updated-at="awards.lastUpdated.value" :busy="liveRefreshing" :error="liveError" :query="search" :recommendations="campaign.edition >= 2 && ended ? awards.recommendations.value : []" @refresh="refreshScores" />
               <template v-else-if="tab === 'mine'"
                 ><div v-if="!myNominations.length" class="empty-state">
                   <AppIcon name="pen" :size="28" />
@@ -786,7 +804,7 @@ async function withdrawBallot() {
                 <div>
                   <strong>为心中的作品投票</strong>
                   <p>
-                  <template v-if="tieBreak">{{ tieBreakVoteGuide }}加赛决定各组位次，仍同票就继续加赛。</template><template v-else-if="weighted"
+                  <template v-if="tieBreak">{{ tieBreakVoteGuide }}{{ tieBreakOrderGuide }}</template><template v-else-if="weighted"
                       >欢迎投票！真爱票最多 {{ rules.loveLimit }} 张、各 {{ rules.lovePoints }} 分，喜爱票最多
                       {{ rules.likeLimit }} 张、各
                       {{ rules.likePoints }} 分，作品不得重复；推荐词选填，每个已投作品最多一份，各额外加
@@ -803,7 +821,7 @@ async function withdrawBallot() {
                 <span>03</span>
                 <div>
                   <strong>一起见证新书单</strong>
-                  <p>计划选出 {{ campaign.winnerCount }} 部作品。有效得分作品若同票，持续加赛直至分出位次。</p>
+                  <p>计划选出 {{ campaign.winnerCount }} 部作品。只有影响前三名或入选资格的并列才需加赛。</p>
                 </div>
               </li>
             </ol>

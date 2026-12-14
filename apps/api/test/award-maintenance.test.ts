@@ -295,12 +295,12 @@ test(
         confirmation: leading.title,
       })
       assert.deepEqual(
-        (await awards.state(tieCampaign.id)).results.map((result) => result.rank),
+        (await awards.state(tieCampaign.id, owner)).results.map((result) => result.rank),
         [1, 1],
       )
       await awards.vote(admin, tieCampaign.id, [ids[1]!], 0, undefined, round)
       assert.deepEqual(
-        (await awards.state(tieCampaign.id)).results.map((result) => result.rank),
+        (await awards.state(tieCampaign.id, owner)).results.map((result) => result.rank),
         [1, 2],
       )
     } finally {

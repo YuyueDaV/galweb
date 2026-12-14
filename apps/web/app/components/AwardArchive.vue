@@ -144,7 +144,7 @@ const scoreUnit = computed(() => (props.weighted ? '分' : '票'))
           /></span>
           <div class="rank-row-copy">
             <h3>{{ entry.title }}</h3>
-            <p>{{ entry.studio }}<template v-if="entry.tied"> · 待同票加赛</template></p>
+            <p>{{ entry.studio }}<template v-if="entry.tied"> · 待同票加赛</template><template v-else-if="entry.sharedRank"> · 并列</template></p>
             <p v-if="entry.tieBreakSummary">{{ entry.tieBreakSummary }}</p>
           </div>
           <span class="rank-row-nominator">提名 / {{ entry.nominator || '同好会成员' }}</span>
@@ -157,7 +157,7 @@ const scoreUnit = computed(() => (props.weighted ? '分' : '票'))
         </component>
       </div>
       <p v-if="edition !== 1" class="award-small-note archive-result-note">
-        同票作品持续加赛直至分出唯一位次；原始得分保留，加赛仅决定组内顺序。<template
+        加赛保留原始得分。未影响前三名或入选资格的作品可以并列。<template
           v-if="winnerCount && entries.length < winnerCount"
           >本届入选 {{ entries.length }} 部，少于计划的 {{ winnerCount }} 部，按实际结果归档。</template
         >

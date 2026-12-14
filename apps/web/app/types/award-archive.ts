@@ -16,5 +16,6 @@ export interface AwardArchiveEntry {
   recommendationAuthor?: string
   recommendations?: AwardPublicRecommendation[]
   tied?: boolean
+  sharedRank?: boolean
   tieBreakSummary?: string
 }

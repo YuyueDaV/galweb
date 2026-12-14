@@ -91,7 +91,8 @@ test(
       const verify = async () => {
         const state = await awards.state(campaign.id)
         assert.equal(state.results[0]!.studio, 'Key')
-        assert.equal(state.results[0]!.votes, 8)
+        // Two love votes and two valid recommendations, frozen at this edition's default rate.
+        assert.equal(state.results[0]!.votes, campaign.edition >= 3 ? 6 : 8)
         assert.equal(state.results[0]!.rank, 1)
         assert.deepEqual(
           state.recommendations.map((entry) => entry.authorName).sort(),

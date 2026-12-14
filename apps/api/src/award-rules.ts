@@ -74,6 +74,10 @@ export const DEFAULT_BALLOT_RULES: AwardBallotRules = {
 export function ballotRules(campaign: AwardCampaign): AwardBallotRules {
   return campaign.ballotRules || { ...DEFAULT_BALLOT_RULES }
 }
+// Persist the new defaults on creation. Old records without rules retain their original weights.
+export function newAwardBallotRules(edition: number): AwardBallotRules {
+  return { ...DEFAULT_BALLOT_RULES, recommendationPoints: edition >= 3 ? 1 : 2 }
+}
 export function loveChoices(input: Pick<WeightedBallotInput, 'loveId' | 'loveIds'>) {
   return input.loveIds ?? (input.loveId ? [input.loveId] : [])
 }
@@ -120,7 +124,7 @@ export function awardVotingCandidates(campaign: AwardCampaign, candidates: Award
 export function findAwardTieGroups(results: AwardResult[]): AwardTieBreakGroup[] {
   const groups = new Map<number, AwardResult[]>()
   for (const item of results) {
-    if (item.votes <= 0) continue
+    if (item.votes <= 0 || item.rank <= 0) continue
     const tied = groups.get(item.rank) || []
     tied.push(item)
     groups.set(item.rank, tied)
@@ -143,6 +147,12 @@ function tieBreakRankSlots(group: AwardTieBreakGroup) {
     group.rankSlots?.slice(0, group.candidateIds.length) ||
     group.candidateIds.map((_, index) => group.rank + index)
   )
+}
+
+export function requiresAwardTieBreak(group: AwardTieBreakGroup, winnerCount: number) {
+  // A merged group can straddle the cutoff even when its occupied ranks are not consecutive.
+  return group.rank <= winnerCount &&
+    (group.rank <= 3 || tieBreakRankSlots(group).some((slot) => slot > winnerCount))
 }
 
 export function planAwardTieBreakPool(groups: AwardTieBreakGroup[], selectedRanks: number[]) {
@@ -218,14 +228,17 @@ export function combineAwardTieBreakResults(
   const updated = new Map<string, AwardResult>()
   for (const group of groups) {
     const slots = tieBreakRankSlots(group)
+    // The original score breaks vote ties only within a merged pool.
+    const compare = (a: AwardResult, b: AwardResult) =>
+      (scores.get(b.id) ?? 0) - (scores.get(a.id) ?? 0) || (group.pooled ? b.votes - a.votes : 0)
     const members = previous
       .filter((item) => group.candidateIds.includes(item.id))
-      .sort((a, b) => (scores.get(b.id) || 0) - (scores.get(a.id) || 0) || a.id.localeCompare(b.id))
+      .sort((a, b) => compare(a, b) || a.id.localeCompare(b.id))
     let rank = group.rank
     members.forEach((item, index) => {
       const votes = scores.get(item.id) || 0
       const slot = slots[index]!
-      if (!index || votes !== (scores.get(members[index - 1]!.id) || 0)) rank = slot
+      if (!index || compare(members[index - 1]!, item) !== 0) rank = slot
       updated.set(item.id, {
         ...item,
         rank,

@@ -98,8 +98,15 @@ test(
       await assert.rejects(() => awards.vote(member, id, [cc], 0, undefined, 2), /其他页面/)
       await awards.vote(member, id, null, 1, undefined, 2)
       await awards.vote(member, id, [b], 2, undefined, 2)
+      const before = await awards.state(id, member)
+      assert.deepEqual(before.myBallot?.candidateIds, [b])
+      assert.ok(before.results.every((item) => item.rank === 0 && !('tieBreakScores' in item) && !('rankSlot' in item)))
+      assert.ok(!('ballots' in before) && !('rounds' in before))
       await awards.vote(other, id, [cc], 0, undefined, 2)
-      assert.equal((await state()).results.find((item) => item.id === d)!.rank, 4)
+      const guest = await state()
+      assert.deepEqual(guest.results, before.results)
+      assert.equal(guest.ballotCount, before.ballotCount)
+      assert.equal((await awards.state(id, admin)).results.find((item) => item.id === d)!.rank, 4)
       await assert.rejects(() => awards.phase(admin, id, 'results', c.version!), /同票加赛/)
       await awards.startTieBreak(admin, id, c.version!)
       await refresh()
@@ -124,7 +131,7 @@ test(
       await refresh()
       assert.equal(c.votingRound, 4)
       await awards.vote(member, id, [cc], 0, undefined, 4)
-      const final = await state()
+      const final = await awards.state(id, admin)
       assert.deepEqual(
         final.results.map((item) => item.id),
         [a, cc, b, d],
@@ -141,12 +148,14 @@ test(
       assert.equal(final.recommendations[0]!.text, '原始推荐词跨越多轮保留')
       assert.equal(final.ballotCount, 7)
       assert.equal((await awards.state(id, admin)).ballots!.length, 7)
-      assert.equal('ballots' in final, false)
+      assert.equal('ballots' in await state(), false)
       await assert.rejects(() => awards.startTieBreak(admin, id, c.version!), /没有/)
       await advance('results')
-      assert.deepEqual((await state()).results, final.results)
+      const published = await state()
+      assert.deepEqual(published.results.map(({ id, rank, tieBreakScores }) => ({ id, rank, tieBreakScores })),
+        final.results.map(({ id, rank, tieBreakScores }) => ({ id, rank, tieBreakScores })))
       await advance('archived')
-      assert.deepEqual((await state()).results, final.results)
+      assert.deepEqual((await state()).results, published.results)
 
       // Model a historical archive that predates the no-ties rule, then repair it through the real API.
       const [row] = await db.rows<{ data: string | { results: typeof final.results } }>(
@@ -172,7 +181,7 @@ test(
       )
       const history = await awards.state(id, admin)
       assert.equal(history.ballots!.length, 8)
-      assert.equal(history.rounds.length, 4)
+      assert.equal(history.rounds?.length, 4)
       for (const round of [2, 3, 4, 5])
         assert.equal(
           (
@@ -191,6 +200,37 @@ test(
           ).length,
           1,
         )
+
+      // Positions 4–7 initially cross the five-work cutoff. A second ballot leaves only safe ties.
+      const next = await awards.create(admin)
+      assert.equal(next.ballotRules!.recommendationPoints, 1)
+      await awards.settings(admin, next.id, {
+        ...next, nominationLimit: 7, winnerCount: 5, voteLimit: 7,
+        ballotRules: { ...next.ballotRules!, loveLimit: 2, likeLimit: 5, lovePoints: 3 },
+      })
+      const transition = async (phase: 'nomination' | 'voting' | 'results' | 'archived') =>
+        awards.phase(admin, next.id, phase, (await awards.campaign(next.id)).version!)
+      await transition('nomination')
+      for (let index = 0; index < 7; index++) await awards.nominate(admin, next.id, next.id + index, '', '')
+      const entries = await awards.nominations(next.id)
+      for (const entry of entries) await awards.nominationAction(admin, next.id, entry.id, 'approved')
+      const works = entries.map((entry) => entry.candidateId)
+      await transition('voting')
+      await awards.vote(member, next.id, works, 0, {
+        loveId: works[0]!, loveIds: works.slice(0, 2), likeIds: works.slice(2),
+        recommendations: [works[0]!, works[2]!].map((candidateId) => ({ candidateId, text: '推荐理由' })),
+      })
+      await assert.rejects(() => transition('results'), /入选资格/)
+      await awards.vote(other, next.id, works.slice(0, 5), 0, {
+        loveId: null, likeIds: works.slice(0, 5), recommendations: [],
+      })
+      const version = (await awards.campaign(next.id)).version!
+      await assert.rejects(() => awards.startTieBreak(admin, next.id, version), /没有/)
+      await transition('results')
+      await transition('archived')
+      const shared = (await awards.state(next.id)).results
+      assert.deepEqual(shared.map((row) => row.rank), [1, 2, 3, 4, 4, 6, 6])
+      assert.equal(shared.filter((item) => item.rank <= 5).length, 5)
     } finally {
       await db.pool.end()
     }

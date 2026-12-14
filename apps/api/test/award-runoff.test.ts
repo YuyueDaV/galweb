@@ -37,7 +37,10 @@ test(
       }
       const [admin, member, other, owner] = actors as [Actor, Actor, Actor, Actor]
       let c = await awards.create(admin)
-      await awards.settings(admin, c.id, { ...c, winnerCount: 3 })
+      // Keep the historical two-point recommendation rule for this supplementary round.
+      await awards.settings(admin, c.id, {
+        ...c, winnerCount: 3, ballotRules: { ...c.ballotRules!, recommendationPoints: 2 },
+      })
       c = await awards.campaign(c.id)
       await assert.rejects(() => awards.startRunoff(admin, c.id, c.version!), /首轮/)
       await awards.phase(admin, c.id, 'nomination', c.version!)
@@ -204,8 +207,8 @@ test(
         ['重新提交仍需恢复有效'],
       )
       const { audit } = await awards.state(c.id, admin)
-      assert.ok(audit.some((entry) => entry.action.includes('推荐词标记无效')))
-      assert.ok(audit.some((entry) => entry.action.includes('推荐词恢复有效')))
+      assert.ok(audit.some((entry) => typeof entry.action === 'string' && entry.action.includes('推荐词标记无效')))
+      assert.ok(audit.some((entry) => typeof entry.action === 'string' && entry.action.includes('推荐词恢复有效')))
     } finally {
       await db.pool.end()
     }

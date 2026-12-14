@@ -87,6 +87,11 @@ test('同票阻止公布，连续加赛直到名次唯一，每轮通知并保�
     await visitor.goto('/awards?campaign=' + id)
     const ballot = visitor.getByRole('region', { name: '同票加赛选票', exact: true })
     await expect(ballot).toBeVisible()
+    await expect(ballot).toContainText('加赛票数和排名将在结果公布后公开')
+    await expect(visitor.getByRole('button', { name: '实时排名', exact: true })).toHaveCount(0)
+    await expect(ballot.locator('.tie-break-group strong')).toHaveCount(0)
+    await expect(visitor.locator('.award-live-score').first()).toContainText('原得分')
+    await expect(visitor.locator('.award-live-score').filter({ hasText: /本轮加赛|第 \d+ 名/ })).toHaveCount(0)
     await expect(visitor.locator('.weighted-ballot')).toHaveCount(0)
     await expect(ballot.locator('select option')).toHaveCount(3)
     await expect(ballot.locator(`option[value="${a}"]`)).toHaveCount(0)
@@ -123,6 +128,7 @@ test('同票阻止公布，连续加赛直到名次唯一，每轮通知并保�
     await visitor.reload()
     await expect(visitor.locator('.rank-feature')).toHaveCount(3)
     await expect(visitor.locator('.archive-pending-ties')).toHaveCount(0)
+    await expect(visitor.locator('.rank-feature').filter({ hasText: titles[1] })).toContainText('第 3 轮加赛 1 票')
     expect(
       (await visitor.locator('.rank-feature-number').allTextContents()).map((text) =>
         Number(text.trim().slice(0, 2)),
@@ -143,7 +149,7 @@ test('同票阻止公布，连续加赛直到名次唯一，每轮通知并保�
   }
 })
 
-test('管理员选组合池并自定义票数，跨区间加赛只重排池内名次', async ({ page }) => {
+test('管理员选组合池并自定义票数，跨区间加赛只重排池内名次', async ({ page, browser }) => {
   const origin = 'http://127.0.0.1:3117'
   const api = page.request
   const signed = await api.post('/api/auth/login', {
@@ -229,8 +235,9 @@ test('管理员选组合池并自定义票数，跨区间加赛只重排池内�
   await page.goto('/admin/awards?campaign=' + campaign.id)
   await page.getByRole('button', { name: '开启同票加赛', exact: true }).click()
   const options = page.getByRole('group', { name: '合池设置（可选）' })
-  await options.getByRole('checkbox', { name: /第 1–2 名/ }).check()
   await options.getByRole('checkbox', { name: /第 4–5 名/ }).check()
+  await expect(options.getByRole('alert')).toContainText('至少选一组需加赛的作品')
+  await options.getByRole('checkbox', { name: /第 1–2 名/ }).check()
   const limit = options.getByRole('spinbutton', { name: /池内每人最多可投/ })
   await limit.fill('5')
   const confirm = page.getByRole('button', { name: '确认开启同票加赛', exact: true })
@@ -255,6 +262,7 @@ test('管理员选组合池并自定义票数，跨区间加赛只重排池内�
   await page.goto('/awards?campaign=' + campaign.id)
   const pool = page.getByRole('group', { name: '第 1–2、4–5 名合池加赛', exact: true })
   await expect(pool.getByRole('checkbox')).toHaveCount(4)
+  await expect(pool).toContainText('同票时比较原始得分')
   await pool.getByRole('checkbox', { name: titles[0], exact: true }).check()
   await pool.getByRole('checkbox', { name: titles[3], exact: true }).check()
   await expect(pool.getByRole('checkbox', { name: titles[1], exact: true })).toBeDisabled()
@@ -262,10 +270,32 @@ test('管理员选组合池并自定义票数，跨区间加赛只重排池内�
   await expect(page.getByRole('region', { name: '同票加赛选票' }).getByRole('status')).toContainText('已提交')
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy()
   const afterVote = await state()
+  await expect(pool.getByRole('checkbox', { name: titles[3], exact: true })).toHaveAccessibleDescription(
+    '1 票 原始 1 分',
+  )
+  expect(afterVote.results.map((item: { id: string }) => item.id)).toEqual([a, d, c, b, ids[4]])
   expect(afterVote.results.find((item: { id: string }) => item.id === c)).toMatchObject({ rank: 3, votes: 2 })
   expect(afterVote.results.find((item: { id: string }) => item.id === d)).toMatchObject({
-    rank: 1,
+    rank: 2,
     votes: 1,
     tieBreakScores: [{ round: 2, votes: 1 }],
   })
+  const guest = await browser.newPage({ baseURL: origin })
+  try {
+    await guest.goto('/awards?campaign=' + campaign.id)
+    const option = guest.getByRole('checkbox', { name: titles[3], exact: true })
+    await expect(option).toHaveAccessibleDescription('原始 1 分')
+    const snapshot = await (await guest.request.get(activity)).json()
+    for (const item of snapshot.results) {
+      expect(item.rank).toBe(0)
+      expect(item).not.toHaveProperty('rankSlot')
+      expect(item).not.toHaveProperty('tieBreakScores')
+    }
+    await advance('results')
+    const published = await (await guest.request.get(activity)).json()
+    expect(published.results[1]).toMatchObject({ id: d, rank: 2, tieBreakScores: [{ round: 2, votes: 1 }] })
+  } finally {
+    await guest.close()
+  }
+  expect((await state()).results.map((item: { rank: number }) => item.rank)).toEqual([1, 2, 3, 4, 5])
 })

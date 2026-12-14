@@ -79,7 +79,7 @@ const timestamp = computed(() =>
           ><small v-if="ended && !item.recorded">结果公布后补录 · 不计入历史排名</small>
         </div>
         <div class="ranking-points">
-          <small v-for="score in item.tieBreakScores?.slice(-1)" :key="score.round"
+          <small v-for="score in item.tieBreakScores" :key="score.round"
             >第 {{ score.round }} 轮加赛 {{ score.votes }} 票</small
           >
           <strong>{{ item.votes }}</strong

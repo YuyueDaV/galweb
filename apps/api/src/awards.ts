@@ -12,6 +12,7 @@ import {
   validatePhaseTransition,
   campaignWindowMessage,
   ballotRules,
+  newAwardBallotRules,
   loveChoices,
   normalizeCampaign,
   normalizeCampaignConfirmation,
@@ -24,6 +25,7 @@ import {
   awardVotingMode,
   awardVotingCandidates,
   findAwardTieGroups,
+  requiresAwardTieBreak,
   poolAwardTieGroups,
   validateTieBreakBallot,
   combineAwardTieBreakResults,
@@ -206,7 +208,8 @@ export class Awards {
       const round = campaign.votingRound || 1,
         stored = await this.storedResults(id, tx)
       const studios = await this.linkedStudios([...nominations, ...(stored.results || [])], tx)
-      const current = await this.ballots(id, tx),
+      const hideLive = !isStaff && campaign.phase === 'voting' && awardVotingMode(campaign) === 'tie-break'
+      const current = hideLive ? [] : await this.ballots(id, tx),
         candidates = collectAwardCandidates(nominations, id)
       const recommendationCandidates = ended
         ? [
@@ -219,7 +222,12 @@ export class Awards {
             ).values(),
           ]
         : candidates
-      const results = this.resultSnapshot(campaign, stored, candidates, current)
+      // Use the pre-round snapshot so even the order of rows cannot disclose the live standings.
+      const results: AwardResult[] = hideLive
+        ? (stored.results || [])
+            .filter((item) => candidates.some((candidate) => candidate.id === item.id))
+            .map(({ rankSlot: _slot, tieBreakScores: _scores, ...item }) => ({ ...item, rank: 0 }))
+        : this.resultSnapshot(campaign, stored, candidates, current)
       const mine = actor
         ? (
             await this.db.rows<Row<AwardBallot>>(
@@ -427,6 +435,7 @@ export class Awards {
         nominationLimit: 3,
         voteLimit: 3,
         votingRule: 'weighted-v1',
+        ballotRules: newAwardBallotRules(edition),
         winnerCount: 12,
         nominationStart: null,
         nominationEnd: null,
@@ -466,6 +475,7 @@ export class Awards {
       const safe = {
         ...next,
         votingRule: rule,
+        ballotRules: next.ballotRules ?? c.ballotRules,
         id: c.id,
         edition: c.edition,
         phase: c.phase,
@@ -516,8 +526,8 @@ export class Awards {
         const ballots = to === 'results' ? await this.ballots(id, tx) : [],
           stored = await this.storedResults(id, tx)
         const results = this.resultSnapshot(c, stored, candidates, ballots)
-        if (findAwardTieGroups(results).length)
-          throw reject('存在尚未分出位次的同票作品，请开启同票加赛，直至名次唯一后再公布或归档。', 409)
+        if (findAwardTieGroups(results).some((group) => requiresAwardTieBreak(group, c.winnerCount)))
+          throw reject('并列影响前三名或入选资格，请先开启同票加赛再公布或归档。', 409)
         const supplementary =
           awardVotingMode(c) === 'supplementary' ||
           stored.rounds?.some(
@@ -662,15 +672,19 @@ export class Awards {
       const stored = await this.storedResults(id, tx)
       const results = this.resultSnapshot(c, stored, candidates, ballots)
       const ties = findAwardTieGroups(results)
-      if (!ties.length) throw reject('当前没有需要加赛的同票作品。', 409)
+      const required = ties.filter((group) => requiresAwardTieBreak(group, c.winnerCount))
+      if (!required.length) throw reject('当前没有影响前三名或入选资格的并列作品。', 409)
       if (
         c.phase === 'voting' &&
         awardVotingMode(c) === 'standard' &&
         results.filter((item) => item.votes > 0).length < c.winnerCount
       )
         throw reject('有效得分作品不足计划名额，请先开启二次投票补足名单，再处理同票加赛。', 409)
-      const groups = pool ? poolAwardTieGroups(ties, pool) : ties
-      if (!groups) throw reject('同票名单或名次已更新，请刷新后重新选择要合并的组。', 409)
+      const planned = pool ? poolAwardTieGroups(ties, pool) : required
+      if (!planned) throw reject('同票名单或名次已更新，请刷新后重新选择要合并的组。', 409)
+      if (pool && !required.some((group) => pool.candidateIds.includes(group.candidateIds[0]!)))
+        throw reject('合池中至少要有一组影响前三名或入选资格的并列作品。', 422)
+      const groups = planned.filter((group) => group.pooled || requiresAwardTieBreak(group, c.winnerCount))
       if (pool && (!Number.isInteger(pool.voteLimit) || pool.voteLimit < 1 || pool.voteLimit > Math.min(pool.candidateIds.length, 100)))
         throw reject('合池每人可投票数须在 1 到池内作品数之间，且最多 100 票。', 422)
       const round = c.votingRound || 1
@@ -728,8 +742,8 @@ export class Awards {
         'activity',
         `${c.title} · 第 ${nextRound} 轮同票加赛`,
         pool
-          ? `本轮设有合池，每人最多为池内 ${pool.voteLimit} 部作品各投 1 票。其他组每人一票；原始得分保留，按本轮得票决定各组名次。`
-          : '同票作品重新投票，每组每人最多选择一部作品；仅决定组内名次，其他名次和原始得分保留。若仍同票，将继续加赛直至分出位次。',
+          ? `每人最多为池内 ${pool.voteLimit} 部作品各投 1 票。合池按本轮票数排序，同票时原始得分高的作品在前。其他组单独计票，每人每组最多投 1 票。`
+          : '每组每人最多选择一部作品。加赛只决定组内名次，保留原始得分。仅当并列影响前三名或入选资格时继续加赛。',
         '/awards?campaign=' + encodeURIComponent(id),
         tx,
       )

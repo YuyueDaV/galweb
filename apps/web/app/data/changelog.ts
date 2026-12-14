@@ -13,6 +13,17 @@ type ChangelogEntry = {
 // Keep the most recent public updates first. Use the actual release tag when one exists.
 export const changelog: ChangelogEntry[] = [
   {
+    id: '2026-12-14',
+    date: '2026-12-14',
+    title: '十二橙器加赛与并列名次',
+    summary: '合池加赛先比本轮票数，同票再比原始得分。加赛票数和排名随结果一起公开。',
+    changes: [
+      { kind: '改进', text: '仅影响前三名或跨越入选线的并列需要加赛，其他作品可以保留并列名次。' },
+      { kind: '改进', text: '加赛期间仅管理员可查看实时排名和票数，成员可以查看原始得分和自己的选票。' },
+      { kind: '改进', text: '从新建的第三届起，每份有效推荐词默认加 1 分，第二届仍按原规则计分。' },
+    ],
+  },
+  {
     id: '2026-12-11',
     date: '2026-12-11',
     title: '登录弹窗与作品收录人',

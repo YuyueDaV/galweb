@@ -16,6 +16,7 @@ import {
   fromAwardTimeInput,
   awardVotingMode,
   findAwardTieGroups,
+  requiresAwardTieBreak,
   formatAwardTieBreakRanks,
   planAwardTieBreakPool,
   isAwardRecommendationValid,
@@ -115,13 +116,17 @@ const confirmTieBreak = ref(false)
 const poolRanks = ref<number[]>([])
 const poolVotes = ref(1)
 const tieBreak = computed(() => awardVotingMode(campaign.value) === 'tie-break')
-const unresolvedTies = computed(() => findAwardTieGroups(awards.results.value))
-const plannedPool = computed(() => planAwardTieBreakPool(unresolvedTies.value, poolRanks.value))
+const allTies = computed(() => findAwardTieGroups(awards.results.value))
+const unresolvedTies = computed(() =>
+  allTies.value.filter((group) => requiresAwardTieBreak(group, campaign.value.winnerCount)),
+)
+const plannedPool = computed(() => planAwardTieBreakPool(allTies.value, poolRanks.value))
 const poolMaxVotes = computed(() => Math.min(plannedPool.value?.candidateIds.length || 1, 100))
 const poolSettingsValid = computed(() => !poolRanks.value.length || (
   plannedPool.value && Number.isInteger(poolVotes.value) && poolVotes.value >= 1 &&
   poolVotes.value <= poolMaxVotes.value &&
-  poolRanks.value.every((rank) => unresolvedTies.value.some((group) => group.rank === rank))
+  poolRanks.value.every((rank) => allTies.value.some((group) => group.rank === rank)) &&
+  unresolvedTies.value.some((group) => poolRanks.value.includes(group.rank))
 ))
 const scoredCount = computed(() => awards.results.value.filter((item) => item.votes > 0).length)
 const needsRunoff = computed(() => campaign.value.phase === 'voting' && (campaign.value.votingRound || 1) === 1 && scoredCount.value < campaign.value.winnerCount)
@@ -576,6 +581,8 @@ async function exportVotes() {
             </p>
             <div v-if="campaign.phase === 'voting'" class="award-runoff-management">
               <p>第 {{ campaign.votingRound || 1 }} 轮{{ tieBreak ? ' · 同票加赛' : '' }} · 有效得分 {{ scoredCount }} / {{ campaign.winnerCount }} 部</p>
+              <p v-if="allTies.length > unresolvedTies.length">有 {{ allTies.length - unresolvedTies.length }} 组并列不影响前三名或入选资格，这些组可保留并列。</p>
+              <p v-if="tieBreak && campaign.phase === 'voting'">加赛期间仅管理员可查看实时票数和排名。</p>
               <p v-if="needsRunoff">未满计划名额，需先进行二次投票。首轮已得分作品保留。</p>
               <button v-if="needsRunoff && !confirmRunoff" type="button" class="button secondary full" :disabled="busy || dirty" @click="confirmRunoff = true">开启二次投票</button>
               <div v-if="confirmRunoff" class="award-phase-confirm"><strong>确认开启二次投票？</strong><p>保存首轮全部记录，保留已得分作品，其余已提名作品开放补投。所有人获得一份新的本轮选票，补投时间将清空，可重新设置。</p><div class="award-phase-actions"><button type="button" class="button secondary" :disabled="busy" @click="confirmRunoff = false">取消</button><button type="button" class="button primary" :disabled="busy" @click="openRunoff">确认开启二次投票</button></div></div>
@@ -583,25 +590,25 @@ async function exportVotes() {
               <button type="button" class="text-link" @click="awards.initialize">刷新投票数据</button>
             </div>
             <div v-if="canStartTieBreak" class="award-tie-break-management">
-              <strong>还有 {{ unresolvedTies.length }} 组同票，暂不能公布或归档。</strong>
+              <strong>还有 {{ unresolvedTies.length }} 组并列影响前三名或入选资格，暂不能公布或归档。</strong>
               <p v-for="group in unresolvedTies" :key="group.rank">{{ formatAwardTieBreakRanks(group) }}：{{ group.candidateIds.map(workTitle).join('、') }}</p>
               <p>常规加赛每组每人一票。也可以把选中的同票组放进一个池，并单独设置池内票数。</p>
               <button v-if="!confirmTieBreak" type="button" class="button secondary full" :disabled="busy || dirty" @click="confirmTieBreak = true">开启同票加赛</button>
               <div v-else class="award-phase-confirm">
-                <strong>确认开启下一轮同票加赛？</strong><p>保留本轮选票和得分，仅对以上仍同票的作品重新投票，并向所有有效账号发送通知。加赛时间清空，可重新设置。</p>
+                <strong>确认开启下一轮同票加赛？</strong><p>默认仅对影响前三名或入选资格的组加赛。可将其他并列组一同合池，池内所有作品重新竞争这些名次。开启后保留本轮记录，清空加赛时间并通知所有有效账号。</p>
                 <fieldset class="award-pool-settings" :disabled="busy">
                   <legend>合池设置（可选）</legend>
-                  <label v-for="group in unresolvedTies" :key="group.rank" class="award-pool-choice">
+                  <label v-for="group in allTies" :key="group.rank" class="award-pool-choice">
                     <input v-model="poolRanks" :value="group.rank" type="checkbox" />
-                    <span>{{ formatAwardTieBreakRanks(group) }} · {{ group.candidateIds.length }} 部<br />{{ group.candidateIds.map(workTitle).join('、') }}</span>
+                    <span>{{ formatAwardTieBreakRanks(group) }} · {{ group.candidateIds.length }} 部 · {{ requiresAwardTieBreak(group, campaign.winnerCount) ? '需加赛' : '可保留并列' }}<br />{{ group.candidateIds.map(workTitle).join('、') }}</span>
                   </label>
                   <template v-if="plannedPool">
                     <label class="award-pool-limit">池内每人最多可投
                       <input v-model.number="poolVotes" type="number" min="1" :max="poolMaxVotes" step="1" />
                       部作品
                     </label>
-                    <p>{{ plannedPool.candidateIds.length }} 部作品竞争 {{ formatAwardTieBreakRanks(plannedPool) }}，每部最多投 1 票，按本轮得票排序。未选组继续独立加赛。</p>
-                    <p v-if="!poolSettingsValid" role="alert">请确认已选分组，并填写 1–{{ poolMaxVotes }} 的整数票数。</p>
+                    <p>{{ plannedPool.candidateIds.length }} 部作品竞争 {{ formatAwardTieBreakRanks(plannedPool) }}，每部最多投 1 票。合池按本轮票数排序，同票时原始得分高的作品在前，两项相同则并列。未选中的必赛组独立加赛。</p>
+                    <p v-if="!poolSettingsValid" role="alert">请至少选一组需加赛的作品，并填写 1–{{ poolMaxVotes }} 的整数票数。</p>
                   </template>
                 </fieldset>
                 <div><button type="button" class="button secondary" :disabled="busy" @click="closeTieBreak">取消</button><button type="button" class="button primary" :disabled="busy || !poolSettingsValid" @click="openTieBreak">确认开启同票加赛</button></div>
@@ -722,7 +729,20 @@ async function exportVotes() {
         </div>
         <p v-if="voteExportError" class="form-error" role="alert">{{ voteExportError }}</p>
         <p v-if="campaign.phase === 'draft' || campaign.phase === 'nomination'">请先完成提名审核，再开放投票。候选名单来自本届审核通过的全部提名作品。</p>
-        <div class="award-data-table"><table><thead><tr><th>作品</th><th>分数</th><th>状态</th></tr></thead><tbody><tr v-for="result in awards.results.value" :key="result.id"><td>{{ result.title }}</td><td>{{ result.votes }}</td><td>{{ campaign.lockedCandidateIds?.includes(result.id) ? '首轮保留' : result.votes > 0 ? '有效得分' : '尚未得分' }}</td></tr></tbody></table></div>
+        <div class="award-data-table">
+          <table>
+            <thead><tr><th>排名</th><th>作品</th><th>{{ tieBreak ? '原始分' : '分数' }}</th><th v-if="tieBreak">本轮加赛票数</th><th>状态</th></tr></thead>
+            <tbody>
+              <tr v-for="result in awards.results.value" :key="result.id">
+                <td>{{ result.votes > 0 ? result.rank : '—' }}</td>
+                <td>{{ result.title }}</td>
+                <td>{{ result.votes }}</td>
+                <td v-if="tieBreak">{{ result.tieBreakScores?.find(score => score.round === campaign.votingRound)?.votes ?? '—' }}</td>
+                <td>{{ campaign.lockedCandidateIds?.includes(result.id) ? '首轮保留' : result.votes > 0 ? '有效得分' : '尚未得分' }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
         <h3>全部选票 · {{ awards.ballots.value.length }} 条</h3>
         <p v-if="!awards.ballots.value.length">暂无选票记录。</p>
         <details v-for="ballot in awards.ballots.value" :key="ballot.round + ':' + ballot.id" class="award-ballot-record">

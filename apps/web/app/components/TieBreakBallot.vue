@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { awardTieBreakVoteLimit, formatAwardTieBreakRanks, validateTieBreakBallot } from '~/utils/awards'
 
-defineProps<{ enabled: boolean }>()
+defineProps<{ enabled: boolean; hideScores: boolean }>()
 const awards = useAwards()
 const { notify } = useForum()
 const groups = computed(() => awards.campaign.value.tieBreakGroups || [])
@@ -15,10 +15,10 @@ const poolChoices = (rank: number) => {
 const busy = ref(false)
 const error = ref('')
 const title = (id: string) => awards.candidates.value.find((item) => item.id === id)?.title || '候选作品'
+const resultsById = computed(() => new Map(awards.results.value.map((item) => [item.id, item])))
 const score = (id: string) =>
-  awards.results.value
-    .find((item) => item.id === id)
-    ?.tieBreakScores?.find((item) => item.round === awards.campaign.value.votingRound)?.votes || 0
+  resultsById.value.get(id)?.tieBreakScores?.find((item) => item.round === awards.campaign.value.votingRound)
+    ?.votes ?? 0
 watch(
   () =>
     JSON.stringify([
@@ -70,12 +70,13 @@ async function withdraw() {
   <section id="award-tie-break" class="award-admin-card tie-break-ballot" aria-label="同票加赛选票">
     <h2>同票加赛 · 第 {{ awards.campaign.value.votingRound }} 轮</h2>
     <p v-if="hasPool">
-      按各组标明的上限选择作品，每部最多投 1 票。合池按本轮得票分配原有名次，未合并的组单独计票。
+      每部作品最多投 1 票。合池只分配池内原有名次，未合并的组单独计票。
     </p>
     <p v-else>
       每组每人最多选择一部作品，每票计 1
-      票，可以对部分组弃权。加赛仅决定组内名次，其他名次与原始得分保留；仍同票的作品将继续加赛。
+      票，可以对部分组弃权。加赛仅决定组内名次，其他名次与原始得分保留。
     </p>
+    <p v-if="hideScores">加赛票数和排名将在结果公布后公开。</p>
     <form @submit.prevent="enabled && save()">
       <fieldset :disabled="busy || !enabled">
         <div v-for="group in groups" :key="group.rank" class="tie-break-group">
@@ -86,6 +87,7 @@ async function withdraw() {
             :aria-label="formatAwardTieBreakRanks(group) + '合池加赛'"
           >
             <h3>{{ formatAwardTieBreakRanks(group) }}合池加赛</h3>
+            <p>本轮票数多的作品在前。同票时比较原始得分，得分也相同则并列。</p>
             <p>
               最多选择 {{ awardTieBreakVoteLimit(group) }} 部，已选 {{ poolChoices(group.rank).length }} 部。
             </p>
@@ -94,13 +96,20 @@ async function withdraw() {
                 v-model="choices[group.rank]"
                 type="checkbox"
                 :value="id"
+                :aria-label="title(id)"
+                :aria-describedby="'pool-score-' + id"
                 :disabled="
                   !poolChoices(group.rank).includes(id) &&
                   poolChoices(group.rank).length >= awardTieBreakVoteLimit(group)
                 "
               />
               <span>{{ title(id) }}</span>
-              <strong aria-hidden="true">{{ score(id) }} 票</strong>
+              <span :id="'pool-score-' + id" class="pool-score">
+                <strong v-if="!hideScores">{{ score(id) }} 票</strong>
+                <span v-if="resultsById.has(id)">
+                  原始 {{ resultsById.get(id)?.votes }} {{ awards.campaign.value.votingRule === 'weighted-v1' ? '分' : '票' }}
+                </span>
+              </span>
             </label>
           </div>
           <template v-else>
@@ -111,7 +120,7 @@ async function withdraw() {
               </select></label
             >
             <p v-for="id in group.candidateIds" :key="id">
-              {{ title(id) }} <strong>{{ score(id) }} 票</strong>
+              {{ title(id) }} <strong v-if="!hideScores">{{ score(id) }} 票</strong>
             </p>
           </template>
         </div>
@@ -198,6 +207,25 @@ async function withdraw() {
   height: 18px;
   margin: 0;
   accent-color: var(--orange);
+}
+.pool-score {
+  display: flex;
+  align-items: baseline;
+  gap: 1rem;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.45;
+}
+.pool-score > span {
+  font-size: max(13px, 0.7rem);
+  color: var(--subtle);
+}
+@media (max-width: 600px) {
+  .pool-score {
+    display: grid;
+    justify-items: end;
+    gap: 0;
+  }
 }
 .tie-break-actions {
   display: flex;

@@ -1,6 +1,9 @@
 import test from 'node:test'
 import {
   DEFAULT_BALLOT_RULES,
+  newAwardBallotRules,
+  ballotRules,
+  requiresAwardTieBreak,
   validateWeightedBallot,
   normalizeCampaign,
 } from '../apps/web/app/utils/awards.ts'
@@ -73,6 +76,24 @@ test('同票加赛每组最多一票，重复同票可持续加赛，没有选�
   assert.deepEqual(findAwardTieGroups(resolved), [])
 })
 
+test('仅前三名和跨越入选线的并列需要加赛，合池按实际占用名次判断', () => {
+  const group = { candidateIds: ['a', 'b'] }
+  assert.ok(requiresAwardTieBreak({ ...group, rank: 3 }, 12))
+  assert.ok(!requiresAwardTieBreak({ ...group, rank: 4 }, 12))
+  assert.ok(!requiresAwardTieBreak({ ...group, rank: 11 }, 12))
+  assert.ok(requiresAwardTieBreak({ ...group, rank: 12 }, 12))
+  assert.ok(requiresAwardTieBreak({ ...group, rank: 8, rankSlots: [8, 13] }, 12))
+  assert.ok(!requiresAwardTieBreak({ ...group, rank: 16 }, 12))
+  assert.ok(!requiresAwardTieBreak({ ...group, rank: 2 }, 1))
+})
+
+test('新建第三届起推荐词默认加一分，旧记录和自定义分值不变', () => {
+  assert.equal(newAwardBallotRules(2).recommendationPoints, 2)
+  assert.deepEqual(newAwardBallotRules(3), { ...DEFAULT_BALLOT_RULES, recommendationPoints: 1 })
+  assert.equal(ballotRules({ edition: 2 }).recommendationPoints, 2)
+  assert.equal(ballotRules({ edition: 4, ballotRules: { recommendationPoints: 4 } }).recommendationPoints, 4)
+})
+
 test('可配置合池票数，跨区间的并列和下一轮只使用池内名次', () => {
   const original = [
     ['a', 3, 1], ['b', 3, 1], ['c', 2, 3], ['d', 1, 4], ['e', 1, 4],
@@ -94,15 +115,34 @@ test('可配置合池票数，跨区间的并列和下一轮只使用池内名�
   const round2 = compactAwardTieBreakRanks(combineAwardTieBreakResults(
     original, [{ id: 'd', votes: 2 }, { id: 'a', votes: 1 }, { id: 'e', votes: 1 }], groups, 2,
   ))
-  const remaining = findAwardTieGroups(round2)
-  assert.deepEqual(remaining, [{ rank: 2, candidateIds: ['a', 'e'], rankSlots: [2, 4] }])
-  assert.equal(round2.find((item) => item.id === 'c').rank, 3)
+  assert.deepEqual(round2.map(({ id, rank, votes }) => [id, rank, votes]), [
+    ['d', 1, 1], ['a', 2, 3], ['c', 3, 2], ['e', 4, 1], ['b', 5, 3],
+  ])
+  assert.deepEqual(findAwardTieGroups(round2), [])
+
+  const tied = compactAwardTieBreakRanks(combineAwardTieBreakResults(
+    original, [{ id: 'd', votes: 2 }, { id: 'a', votes: 1 }, { id: 'b', votes: 1 }], groups, 2,
+  ))
+  const remaining = findAwardTieGroups(tied)
+  assert.deepEqual(remaining, [{ rank: 2, candidateIds: ['a', 'b'], rankSlots: [2, 4] }])
   const final = compactAwardTieBreakRanks(combineAwardTieBreakResults(
-    round2, [{ id: 'e', votes: 1 }], remaining, 3,
+    tied, [{ id: 'b', votes: 1 }], remaining, 3,
   ))
   assert.deepEqual(final.map(({ id, rank, votes }) => [id, rank, votes]), [
-    ['d', 1, 1], ['e', 2, 1], ['c', 3, 2], ['a', 4, 3], ['b', 5, 3],
+    ['d', 1, 1], ['b', 2, 3], ['c', 3, 2], ['a', 4, 3], ['e', 5, 1],
   ])
+})
+
+test('合池本轮均为零票时按原始分排序，不累加前轮票数，普通加赛仍只比本轮票数', () => {
+  const previous = [
+    { id: 'a', votes: 1, rank: 1, tieBreakScores: [{ round: 2, votes: 5 }] },
+    { id: 'z', votes: 2, rank: 1, tieBreakScores: [{ round: 2, votes: 1 }] },
+  ]
+  const group = { rank: 1, candidateIds: ['a', 'z'] }
+  const pool = combineAwardTieBreakResults(previous, [], [{ ...group, pooled: true }], 3)
+  assert.deepEqual(pool.map(({ id, rank }) => [id, rank]), [['z', 1], ['a', 2]])
+  assert.deepEqual(pool[1].tieBreakScores, [{ round: 2, votes: 5 }, { round: 3, votes: 0 }])
+  assert.deepEqual(findAwardTieGroups(combineAwardTieBreakResults(previous, [], [group], 3)), [group])
 })
 
 const campaign = {
