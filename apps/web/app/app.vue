@@ -195,7 +195,12 @@ function resetFeed() { query.value = ''; category.value = '全部' }
     <LiquidGlass as="header" class="site-header" :class="{ 'is-scrolled': headerScrolled }" :radius="30" :scale="24" :bevel-depth="12" :aberration="1.2" :tint="0.64" :frost="0.6">
       <div class="header-inner">
         <button ref="mobileToggle" class="icon-button mobile-toggle" :aria-expanded="mobileOpen" aria-controls="community-nav" aria-label="展开社区导航" @click="mobileOpen = !mobileOpen" @keydown.esc="closeMobileNav"><AppIcon :name="mobileOpen ? 'close' : 'menu'" /></button>
-        <NuxtLink to="/" class="brand" aria-label="澄之响首页" @click="resetFeed"><ClubMark /><span class="brand-name">澄之响<span class="brand-english">CHENG ZHI XIANG</span></span><span class="brand-divider"></span><span class="brand-school">南京工程学院<br>视觉小说同好会</span></NuxtLink>
+        <NuxtLink to="/" class="brand" aria-label="澄之响首页" @click="resetFeed">
+          <ClubMark />
+          <ClubWordmark />
+          <span class="brand-divider"></span>
+          <span class="brand-school">南京工程学院<br>视觉小说同好会</span>
+        </NuxtLink>
         <nav class="top-nav" aria-label="主导航">
           <NuxtLink to="/" :class="{ active: activeSection === 'home' }" @click="resetFeed">社区首页</NuxtLink>
           <NuxtLink to="/works" :class="{ active: activeSection === 'works' || activeSection === 'tiers' }">作品书架</NuxtLink>
