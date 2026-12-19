@@ -2,8 +2,10 @@ import { test, expect } from './fixtures'
 
 test('首页复用 SSR 配置、只加载一次帖子与话题，弹窗打开前不挂载编辑器', async ({ page }) => {
   const calls = { settings: 0, posts: 0, topics: 0 }
+  const fonts = new Set<string>()
   page.on('request', (request) => {
     const path = new URL(request.url()).pathname
+    if (request.resourceType() === 'font') fonts.add(path)
     if (path === '/api/site-settings') calls.settings++
     if (path === '/api/posts') calls.posts++
     if (path === '/api/topics') calls.topics++
@@ -34,11 +36,16 @@ test('首页复用 SSR 配置、只加载一次帖子与话题，弹窗打开前
   await expect(page.locator('.feed-skeleton')).toHaveCount(0)
   await expect(page.locator('.topics-card')).not.toContainText('正在加载话题')
   expect(calls).toEqual({ settings: 0, posts: 1, topics: 1 })
+  await page.evaluate(async () => {
+    await document.fonts.ready
+  })
+  expect([...fonts].filter((path) => path.includes('/noto-sans-sc-'))).toEqual([])
+  expect([...fonts].some((path) => path.includes('/noto-serif-sc-'))).toBeTruthy()
   await expect(page.locator('.markdown-editor')).toHaveCount(0)
   await expect(page.locator('.topic-picker')).toHaveCount(0)
-  await expect(page.getByRole('dialog', { name: '账号与登录' }).locator('form')).toHaveCount(0)
+  await expect(page.getByRole('dialog', { name: '很高兴，再次遇见你。' }).locator('form')).toHaveCount(0)
   await page.getByRole('button', { name: '登录 / 加入', exact: true }).click()
-  const dialog = page.getByRole('dialog', { name: '账号与登录' })
+  const dialog = page.getByRole('dialog', { name: '很高兴，再次遇见你。' })
   await expect(dialog.getByLabel('用户名或邮箱', { exact: true })).toBeVisible()
   await dialog.getByRole('button', { name: '关闭登录窗口' }).click()
 

@@ -17,7 +17,7 @@
   --hero: #f0eee5;
   --shadow: 0 0.75rem 2.5rem #443a2110;
   --serif: 'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', SimSun, serif;
-  --sans: 'DM Sans', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+  --sans: 'DM Sans', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
   color-scheme: light;
 }
 :root {

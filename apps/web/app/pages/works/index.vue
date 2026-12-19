@@ -3,8 +3,11 @@ import type { Work } from '~/types/forum'
 import { readSearchQuery, workMatchesQuery } from '~/utils/catalog-search'
 const auth = useAuth()
 const route = useRoute()
-const { data, error, refresh } = await useWorkCatalog()
+const catalog = useWorkCatalog()
+if (import.meta.server) await catalog
+const { data, error, refresh, status } = catalog
 const works = computed(() => data.value || [])
+const loading = computed(() => !works.value.length && (status.value === 'pending' || status.value === 'idle'))
 const search = ref(readSearchQuery(route.query.q))
 const order = ref('managed')
 const company = ref('')
@@ -76,7 +79,7 @@ useSeoMeta({ title: '作品书架 · 澄之响' })
   <div class="library-page">
     <div class="page-kicker">
       <span class="category-dot orange"></span> OUR SHARED BOOKSHELF
-      <span>{{ works.length }} STORIES, COUNTLESS MEMORIES</span>
+      <span v-if="works.length">{{ works.length }} STORIES, COUNTLESS MEMORIES</span>
     </div>
     <header class="subpage-hero">
       <div>
@@ -124,7 +127,7 @@ useSeoMeta({ title: '作品书架 · 澄之响' })
     </p>
     <div id="work-catalog" ref="resultsHeading" class="library-toolbar">
       <h2>
-        同好会的共同书单 <span>{{ filteredWorks.length }}</span>
+        同好会的共同书单 <span v-if="!loading">{{ filteredWorks.length }}</span>
       </h2>
       <div>
         <label class="library-search"
@@ -165,8 +168,15 @@ useSeoMeta({ title: '作品书架 · 澄之响' })
         {{ filteredWorks.length }} 部
       </p>
     </div>
-    <div ref="shelfPanel">
-      <NuxtErrorBoundary v-if="shelfView === 'shelf'"
+    <div ref="shelfPanel" :aria-busy="loading">
+      <div v-if="loading" class="works-grid catalog-placeholder" role="status">
+        <span class="sr-only">正在加载书架…</span>
+        <div v-for="slot in 4" :key="slot" class="catalog-placeholder-card" aria-hidden="true">
+          <div class="work-cover"></div>
+          <div class="work-card-copy"></div>
+        </div>
+      </div>
+      <NuxtErrorBoundary v-else-if="shelfView === 'shelf'"
         ><Suspense @pending="shelfPending = true" @resolve="shelfPending = false"
           ><LazyBookShelf :works="pageWorks" /><template #fallback
             ><p class="shelf-loading" role="status">正在打开书架…</p></template
@@ -205,7 +215,7 @@ useSeoMeta({ title: '作品书架 · 澄之响' })
         ></NuxtLink>
       </div>
     </div>
-    <div v-if="!filteredWorks.length" class="empty-state">
+    <div v-if="!loading && !error && !filteredWorks.length" class="empty-state">
       <AppIcon name="search" :size="30" />
       <h3>书架上还没有找到这部作品</h3>
       <p>试试作品的中文名、英文名或制作组。</p>
@@ -227,6 +237,16 @@ useSeoMeta({ title: '作品书架 · 澄之响' })
 </template>
 
 <style scoped>
+.catalog-placeholder-card {
+  overflow: hidden;
+  border-radius: 0.75rem;
+  background: var(--surface);
+}
+.catalog-placeholder .work-card-copy {
+  height: 7rem;
+  background: linear-gradient(var(--line) 0 0) 1rem 1rem / 52% 0.8rem no-repeat,
+    linear-gradient(var(--line) 0 0) 1rem 2.6rem / 72% 0.55rem no-repeat;
+}
 /* Defer offscreen content while the cover ratio and the text estimate reserve its space. */
 .works-grid :is(.work-cover, .work-card-copy) {
   content-visibility: auto;

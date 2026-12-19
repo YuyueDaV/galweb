@@ -18,6 +18,7 @@ test('公开提名署名、匿名分数、二次投票与归档书单完整流�
     const api = page.request
     let c = await (await api.post('/api/admin/award-campaigns', { headers, data: {} })).json()
     const id = c.id
+    const firstRoundScore = `${c.ballotRules.lovePoints + c.ballotRules.recommendationPoints} 分`
     const state = async () => await (await api.get('/api/award-campaigns/' + id)).json()
     expect(
       (await api.patch('/api/admin/award-campaigns/' + id, { headers, data: { ...c, winnerCount: 3 } })).ok(),
@@ -83,7 +84,7 @@ test('公开提名署名、匿名分数、二次投票与归档书单完整流�
     await visitor.getByLabel(/真爱票 1/).selectOption(a)
     await visitor.getByLabel('给《' + titles[0] + '》的推荐词 · 选填').fill('首轮公开署名推荐词')
     await visitor.getByRole('button', { name: '提交我的选票', exact: true }).click()
-    await expect(first.locator('.award-live-score')).toContainText('4 分')
+    await expect(first.locator('.award-live-score')).toContainText(firstRoundScore)
     await first.getByText('查看署名推荐词（1）', { exact: true }).click()
     await expect(first).toContainText('首轮公开署名推荐词')
     await first.screenshot({ path: test.info().outputPath('public-score-recommendation-mobile.png') })
@@ -111,8 +112,10 @@ test('公开提名署名、匿名分数、二次投票与归档书单完整流�
     await expect(visitor.getByLabel(/真爱票 1/)).toHaveValue(b)
     await visitor.getByLabel(/喜爱票 1/).selectOption(cc)
     await visitor.getByRole('button', { name: '提交我的选票', exact: true }).click()
-    await expect(visitor.getByRole('region', { name: '投票进度', exact: true })).toContainText('3 / 3')
-    await expect(first.locator('.award-live-score')).toContainText('4 分')
+    await expect(visitor.getByRole('region', { name: '投票进度', exact: true })).toContainText(
+      '已有 3 部作品得分 · 计划入选 3 部',
+    )
+    await expect(first.locator('.award-live-score')).toContainText(firstRoundScore)
     await page.getByRole('button', { name: '刷新投票数据', exact: true }).click()
     await expect(page.getByRole('button', { name: '结束投票并公布结果', exact: true })).toBeEnabled()
     await page.getByRole('button', { name: '结束投票并公布结果', exact: true }).click()
@@ -152,7 +155,7 @@ test('公开提名署名、匿名分数、二次投票与归档书单完整流�
     await expect(visitor.locator('.rank-feature').first().locator('.award-recommendations')).toContainText(
       'browser_member',
     )
-    await expect(visitor.locator('.rank-feature').first()).toContainText('4 分')
+    await expect(visitor.locator('.rank-feature').first()).toContainText(firstRoundScore)
     await expect(visitor.locator('.rank-feature').first()).toHaveAttribute(
       'href',
       `/works/${publicState.results.find((r: { id: string }) => r.id === a).coverRank}`,

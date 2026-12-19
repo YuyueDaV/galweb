@@ -35,6 +35,12 @@ const backend = createServer(async (req, res) => {
   }
   res.setHeader('Cache-Control', 'no-store')
   res.setHeader('Content-Type', 'application/json')
+  if (req.url.startsWith('/api/site-background/') || req.url.startsWith('/api/assets/')) {
+    res.setHeader('Content-Type', 'image/webp')
+    if (req.url.endsWith('/960.webp')) res.setHeader('Cache-Control', 'public, max-age=86400')
+    res.end(Buffer.from('background-fixture'))
+    return
+  }
   if (req.url.startsWith('/api/bangumi/cover?')) {
     res.setHeader('Content-Type', 'image/webp')
     res.end(Buffer.from('public-cover-fixture'))
@@ -106,6 +112,13 @@ try {
   assert.equal(cover.headers.get('content-type'), 'image/webp')
   assert.match(cover.headers.get('cache-control'), /public, max-age=86400/)
   assert.equal(cover.headers.get('set-cookie'), null)
+  const assetId = '12345678-1234-4123-8123-123456789abc'
+  const background = await request('/api/site-background/' + assetId + '/960.webp')
+  assert.match(background.headers.get('cache-control'), /public, max-age=86400/)
+  const unapproved = await request('/api/site-background/' + assetId + '/1920.webp')
+  assert.match(unapproved.headers.get('cache-control'), /no-store/)
+  const originalAsset = await request('/api/assets/' + assetId)
+  assert.match(originalAsset.headers.get('cache-control'), /no-store/)
 
   const login = await request(
     '/api/auth/login',

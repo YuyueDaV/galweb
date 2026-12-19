@@ -52,7 +52,7 @@ test('书架复用 SSR 数据，切换活动与重复打开提名不重下目录
   page.on('request', (request) => {
     if (new URL(request.url()).pathname === '/api/works') calls.catalog++
   })
-  await page.route('**/api/award-campaigns', (route) => {
+  await page.route('**/api/award-campaigns?view=overview*', (route) => {
     calls.list++
     return route.fulfill({ json: [data.campaign] })
   })
@@ -64,7 +64,7 @@ test('书架复用 SSR 数据，切换活动与重复打开提名不重下目录
   await expect(page.locator('.work-card').first()).toBeVisible()
   expect(calls.catalog).toBe(0)
   await openAwards(page)
-  await expect(page.locator('.award-stepper')).toBeVisible()
+  await expect(page.locator('.award-ready .award-stepper')).toBeVisible()
   const dialog = page.getByRole('dialog', { name: '替喜欢的作品，写一封推荐信。', exact: true })
   for (let index = 0; index < 2; index++) {
     await page.getByRole('button', { name: '提名我喜欢的作品', exact: true }).click()
@@ -94,7 +94,9 @@ test('目录失败可手动重试，恢复后继续复用共享缓存', async ({
       ? route.fulfill({ status: 503, json: { message: '书库暂不可用' } })
       : route.fulfill({ json: works })
   })
-  await page.route('**/api/award-campaigns', (route) => route.fulfill({ json: [data.campaign] }))
+  await page.route('**/api/award-campaigns?view=overview*', (route) =>
+    route.fulfill({ json: [data.campaign] }),
+  )
   await page.route('**/api/award-campaigns/*', (route) => route.fulfill({ json: data }))
   await page.goto('/ranking')
   await page
@@ -107,7 +109,7 @@ test('目录失败可手动重试，恢复后继续复用共享缓存', async ({
   await expect(page.locator('.work-card').first()).toBeVisible()
   const recoveredCalls = catalogs
   await openAwards(page)
-  await expect(page.locator('.award-stepper')).toBeVisible()
+  await expect(page.locator('.award-ready .award-stepper')).toBeVisible()
   expect(catalogs).toBe(recoveredCalls)
 })
 
@@ -126,7 +128,7 @@ test('慢书库不阻塞活动展示，轮询只拉详情且归档后停止', as
     await catalogGate.promise
     await route.fulfill({ json: [] })
   })
-  await page.route('**/api/award-campaigns', (route) => {
+  await page.route('**/api/award-campaigns?view=overview*', (route) => {
     lists++
     return route.fulfill({ json: [data.campaign] })
   })
@@ -137,7 +139,7 @@ test('慢书库不阻塞活动展示，轮询只拉详情且归档后停止', as
   })
   try {
     await page.goto('/awards')
-    await expect(page.locator('.award-stepper')).toBeVisible()
+    await expect(page.locator('.award-ready .award-stepper')).toBeVisible()
     expect(lists).toBe(1)
     expect(details).toBe(1)
     holdDetail = true
@@ -164,23 +166,21 @@ test('慢书库不阻塞活动展示，轮询只拉详情且归档后停止', as
   }
 })
 
-test('侧栏进入十二橙器时全屏等待活动列表和详情，书库独立加载', async ({ page }) => {
-  const data = activity(),
-    listGate = gate(),
-    detailGate = gate(),
-    detailStarted = gate(),
-    catalogGate = gate()
-  await page.route('**/api/award-campaigns', async (route) => {
-    await listGate.promise
-    await route.fulfill({ json: [data.campaign] })
+test('侧栏进入十二橙器即时展示框架，首个请求合并届次和详情，书库独立加载', async ({ page }) => {
+  const data = activity()
+  const overview = gate()
+  const catalog = gate()
+  const requests: string[] = []
+  page.on('request', (request) => {
+    const url = new URL(request.url())
+    if (url.pathname.startsWith('/api/award-campaigns')) requests.push(url.pathname + url.search)
   })
-  await page.route('**/api/award-campaigns/*', async (route) => {
-    detailStarted.release()
-    await detailGate.promise
-    await route.fulfill({ json: data })
+  await page.route('**/api/award-campaigns?view=overview*', async (route) => {
+    await overview.promise
+    await route.fulfill({ json: { ...data, campaigns: [data.campaign] } })
   })
   await page.route('**/api/works?view=summary', async (route) => {
-    await catalogGate.promise
+    await catalog.promise
     await route.fulfill({ json: [] })
   })
   await page.setViewportSize({ width: 1366, height: 900 })
@@ -191,21 +191,17 @@ test('侧栏进入十二橙器时全屏等待活动列表和详情，书库独�
       .getByRole('complementary', { name: '社区导航' })
       .getByRole('link', { name: /十二橙器/ })
       .click()
-    const loader = page.getByRole('status').filter({ hasText: '正在翻开下一页' })
-    await expect(loader.locator('.loading-panel')).toHaveCSS('opacity', '1')
-    expect(await loader.boundingBox()).toEqual({ x: 0, y: 0, width: 1366, height: 900 })
-    listGate.release()
-    await detailStarted.promise
-    await expect(loader).toBeVisible()
-    await expect(page.locator('#main-content')).toHaveAttribute('aria-busy', 'true')
-    detailGate.release()
-    await expect(page.locator('.award-stepper')).toBeVisible()
+    await expect(page.locator('.award-placeholder h1')).toHaveText('十二橙器')
+    await expect(page.locator('.award-placeholder')).toContainText('投票阶段')
     await expect(page.locator('.app-loading')).toHaveCount(0)
+    await expect(page.locator('#main-content')).toHaveAttribute('aria-busy', 'true')
+    overview.release()
+    await expect(page.locator('.award-ready .award-stepper')).toBeVisible()
     await expect(page.locator('#main-content')).toHaveAttribute('aria-busy', 'false')
+    expect(requests).toEqual(['/api/award-campaigns?view=overview'])
   } finally {
-    listGate.release()
-    detailGate.release()
-    catalogGate.release()
+    overview.release()
+    catalog.release()
   }
 })
 
@@ -216,7 +212,7 @@ test('初始化请求未完成就离开活动页，不会在离开后创建轮�
     seen = gate()
   let lists = 0,
     details = 0
-  await page.route('**/api/award-campaigns', async (route) => {
+  await page.route('**/api/award-campaigns?view=overview*', async (route) => {
     lists++
     seen.release()
     await pending.promise
@@ -231,7 +227,7 @@ test('初始化请求未完成就离开活动页，不会在离开后创建轮�
   try {
     await openAwards(page)
     await seen.promise
-    await expect(page.getByRole('status').filter({ hasText: '正在翻开下一页' })).toBeVisible()
+    await expect(page.locator('.award-placeholder')).toBeVisible()
     await page
       .getByRole('navigation', { name: '主导航' })
       .getByRole('link', { name: '作品书架', exact: true })

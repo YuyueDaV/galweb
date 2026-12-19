@@ -1,11 +1,6 @@
-<script setup lang="ts">
-withDefaults(defineProps<{ initial?: boolean }>(), { initial: false })
-</script>
-
 <template>
   <div
-    class="app-loading"
-    :class="{ 'is-initial': initial }"
+    class="app-loading is-initial"
     role="status"
     aria-live="polite"
     aria-atomic="true"
@@ -31,8 +26,7 @@ withDefaults(defineProps<{ initial?: boolean }>(), { initial: false })
       </span>
       <span class="loading-copy">
         <span class="loading-label"
-          >{{ initial ? '正在加载故事' : '正在翻开下一页'
-          }}<span class="loading-dots" aria-hidden="true"><i></i><i></i><i></i></span
+          >正在加载故事<span class="loading-dots" aria-hidden="true"><i></i><i></i><i></i></span
         ></span>
         <small>让喜欢，慢慢回响。</small>
       </span>
@@ -64,11 +58,8 @@ withDefaults(defineProps<{ initial?: boolean }>(), { initial: false })
   text-align: center;
   /* Let the current page show through if the next render never becomes ready. */
   animation:
-    loading-reveal 160ms ease-out both,
+    loading-reveal 160ms ease-out 220ms both,
     loading-uncover 1ms step-start 10s forwards;
-}
-.is-initial .loading-panel {
-  animation-delay: 220ms, 10s;
 }
 .app-loading-leave-active {
   transition: opacity 180ms ease-out;

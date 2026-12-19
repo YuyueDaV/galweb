@@ -46,7 +46,7 @@ test('第二届起公布和归档展示全部署名推荐词，第四名及手�
     votes: 8 - index,
     rank: index + 1,
   }))
-  await page.route('**/api/award-campaigns', (route) => route.fulfill({ json: [campaign] }))
+  await page.route('**/api/award-campaigns?view=overview*', (route) => route.fulfill({ json: [campaign] }))
   await page.route('**/api/award-campaigns/' + campaign.id, (route) =>
     route.fulfill({
       json: { campaign, nominations, results, recommendations, ballotCount: 3, myBallot: null, audit: [] },

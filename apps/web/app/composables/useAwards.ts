@@ -28,6 +28,17 @@ const fallback: AwardCampaign = {
   createdAt: '2026-10-31T00:00:00.000Z',
   version: 0,
 }
+type AwardDetail = {
+  campaign: AwardCampaign
+  nominations: AwardNomination[]
+  myBallot: (AwardBallot & { version: number }) | null
+  ballotVersion?: number
+  ballotCount: number
+  results: AwardResult[]
+  recommendations?: AwardPublicRecommendation[]
+  ballots?: AwardAdminBallot[]
+  audit: AwardAuditEntry[]
+}
 type AwardRuntime = {
   listFetchedAt?: number
   pending?: { id: string; account: string; list: boolean; task: Promise<void> }
@@ -89,12 +100,20 @@ export function useAwards() {
       const activeAccount = auth.user.value?.id || ''
       if (sequence !== revision.value) return
       let id = requestedId
+      let overview: AwardDetail | undefined
       if (listRequired) {
-        const list = await auth.request<AwardCampaign[]>('/award-campaigns')
+        const query = new URLSearchParams({ view: 'overview' })
+        if (requestedId) query.set('campaign', requestedId)
+        const response = await auth.request<AwardCampaign[] | (AwardDetail & { campaigns: AwardCampaign[] })>(
+          '/award-campaigns?' + query,
+        )
         if (sequence !== revision.value || activeAccount !== (auth.user.value?.id || '')) return
+        // Older API deployments return only the list and still need a detail request.
+        const list = Array.isArray(response) ? response : response.campaigns
+        if (!Array.isArray(response)) overview = response
         campaigns.value = list
         runtime.listFetchedAt = Date.now()
-        id = list.some((c) => c.id === requestedId) ? requestedId : list[0]?.id || ''
+        id = overview?.campaign.id ?? list.find((c) => c.id === requestedId)?.id ?? list[0]?.id ?? ''
       }
       if (!id) {
         selectedCampaignId.value = ''
@@ -115,17 +134,7 @@ export function useAwards() {
         runtime.pending.id = id
         runtime.pending.account = activeAccount
       }
-      const data = await auth.request<{
-        campaign: AwardCampaign
-        nominations: AwardNomination[]
-        myBallot: (AwardBallot & { version: number }) | null
-        ballotVersion?: number
-        ballotCount: number
-        results: AwardResult[]
-        recommendations?: AwardPublicRecommendation[]
-        ballots?: AwardAdminBallot[]
-        audit: AwardAuditEntry[]
-      }>('/award-campaigns/' + id)
+      const data = overview ?? await auth.request<AwardDetail>('/award-campaigns/' + id)
       if (sequence !== revision.value || activeAccount !== (auth.user.value?.id || '')) return
       if (JSON.stringify(current.value) !== JSON.stringify(data.campaign)) current.value = data.campaign
       nominations.value = data.nominations

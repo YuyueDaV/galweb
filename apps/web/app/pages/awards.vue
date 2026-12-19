@@ -53,6 +53,7 @@ function changeSource() {
 const awards = useAwards()
 const route = useRoute()
 const activityReady = ref(false)
+const activitySteps = ['提名阶段', '投票阶段', '结果公布']
 const { track: trackPageLoad } = usePageLoading()
 let activityRevision = 0
 async function loadActivity(keepContent = false) {
@@ -369,9 +370,28 @@ async function withdrawBallot() {
 </script>
 
 <template>
-  <div v-if="!activityReady" class="empty-state" role="status">正在加载活动…</div>
+  <div v-if="!activityReady" class="awards-page award-placeholder">
+    <div class="award-page-top">
+      <span class="page-kicker"><span class="category-dot orange"></span> THE TWELVE ORANGES · COMMUNITY AWARDS</span>
+    </div>
+    <section class="award-hero">
+      <div>
+        <div class="award-hero-label"><span class="award-phase-dot" role="status">正在加载活动…</span></div>
+        <h1>十二橙器</h1>
+        <p>由同好提名，用喜欢投票。<br />一起写下属于澄之响的新一届视觉小说书单。</p>
+        <div class="award-hero-actions" aria-hidden="true"><span class="pending-action"></span></div>
+      </div>
+      <div class="award-hero-art" aria-hidden="true"><span class="award-huge-number"><DecorativeSpark /></span></div>
+    </section>
+    <ol class="award-stepper" aria-label="活动流程">
+      <li v-for="(label, index) in activitySteps" :key="label">
+        <span class="award-step-number">0{{ index + 1 }}</span>
+        <div><strong>{{ label }}</strong><span class="pending-date" aria-hidden="true"></span></div>
+      </li>
+    </ol>
+  </div>
   <div v-else-if="!awards.online.value" class="empty-state" role="alert"><p>活动暂时未能加载。</p><button class="button secondary" @click="loadActivity()">重新加载活动</button></div>
-  <div v-else class="awards-page">
+  <div v-else class="awards-page award-ready">
     <template v-if="!campaigns.length && awards.online.value">
       <AwardEditionNavigation :campaigns="[]" selected-campaign-id="orange-awards-1" />
       <p class="award-empty-note">暂无开放的活动，先回顾第一届十二橙器。</p>
@@ -436,7 +456,7 @@ async function withdrawBallot() {
       </div>
       <ol v-if="!archived" class="award-stepper" aria-label="活动流程">
         <li
-          v-for="(label, index) in ['提名阶段', '投票阶段', '结果公布']"
+          v-for="(label, index) in activitySteps"
           :key="label"
           :class="{ current: phaseIndex === index, complete: phaseIndex > index }"
         >
@@ -929,6 +949,26 @@ async function withdrawBallot() {
 </template>
 
 <style scoped>
+.award-placeholder h1 { min-height: 2lh; }
+.award-placeholder .pending-action {
+  width: 9rem;
+  height: 2.5rem;
+  border-radius: 0.5rem;
+  background: var(--line);
+}
+.award-placeholder .pending-date {
+  width: min(8rem, 17vw);
+  height: 0.55rem;
+  border-radius: 0.3rem;
+  background: var(--line);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .award-ready { animation: award-reveal 220ms ease-out; }
+}
+@keyframes award-reveal {
+  from { opacity: 0.55; }
+  to { opacity: 1; }
+}
 .award-result-row { flex-wrap: wrap; }
 .award-result-row > .award-recommendations { flex: 0 0 100%; }
 .award-result-copy { flex: 1 1 120px; min-width: 0; overflow-wrap: anywhere; }

@@ -112,6 +112,14 @@ export class Awards {
       )
     ).map((r) => normalizeCampaign({ ...decode(r.data), version: r.version }))
   }
+  async overviewId(requested?: string) {
+    // state() already returns the full list. Only resolve the initial selection here.
+    const [row] = await this.db.rows<{ id: string }>(
+      "SELECT id FROM award_campaigns WHERE JSON_EXTRACT(data,'$.deletedAt') IS NULL ORDER BY (id=?) DESC, edition DESC LIMIT 1",
+      [typeof requested === 'string' ? requested : ''],
+    )
+    return row?.id
+  }
   async campaign(id: string, tx?: PoolConnection) {
     const row = (
       await this.db.rows<Row<AwardCampaign>>(

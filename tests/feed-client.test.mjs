@@ -17,13 +17,15 @@ test('活动刷新合并并发请求，轮询只拉详情，保存后的新结�
  const campaign={id:'first',title:'活动',phase:'voting',version:1},detail={campaign,nominations:[],myBallot:null,ballotCount:0,results:[],audit:[]}
  const initial=awards.refresh(),same=module.exports.useAwards().refresh()
  assert.equal(initial,same);await flush();assert.equal(requests.length,1)
- assert.equal(requests[0].url,'/award-campaigns');requests.shift().resolve([campaign]);await flush()
- assert.equal(requests[0].url,'/award-campaigns/first');requests.shift().resolve(detail);await initial
+ assert.equal(requests[0].url,'/award-campaigns?view=overview')
+ requests.shift().resolve({...detail,campaigns:[campaign]});await initial
+ assert.equal(requests.length,0);assert.equal(awards.campaign.value.id,'first')
  const oldPoll=awards.refresh({list:false}),samePoll=awards.refresh({list:false})
  assert.equal(oldPoll,samePoll);await flush();assert.equal(requests.length,1)
  const oldRequest=requests.shift();assert.equal(oldRequest.url,'/award-campaigns/first')
  const mutation=awards.withdrawBallot();assert.equal(requests[0].method,'PUT');requests.shift().resolve({});await flush()
- assert.equal(requests[0].url,'/award-campaigns');requests.shift().resolve([campaign]);await flush()
+ // A rolling deployment can still return the legacy list-only response.
+ assert.equal(requests[0].url,'/award-campaigns?view=overview&campaign=first');requests.shift().resolve([campaign]);await flush()
  requests.shift().resolve({...detail,ballotCount:5});await mutation
  oldRequest.resolve({...detail,ballotCount:1});await oldPoll;assert.equal(awards.ballotCount.value,5)
  const oldAccount=awards.refresh({list:false});await flush();auth.user.value={id:'another-member'}

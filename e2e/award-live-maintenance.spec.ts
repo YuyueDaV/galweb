@@ -42,7 +42,7 @@ test('实时排名每五秒更新、同分并列、失败保留数据，手机�
   const scores = [3, 1, 0]
   let failed = false,
     details = 0
-  await page.route('**/api/award-campaigns', (route) => route.fulfill({ json: [campaign] }))
+  await page.route('**/api/award-campaigns?view=overview*', (route) => route.fulfill({ json: [campaign] }))
   await page.route('**/api/award-campaigns/*', (route) => {
     details++
     if (failed) return route.fulfill({ status: 503, json: { message: '排名服务暂不可用' } })

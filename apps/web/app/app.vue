@@ -55,9 +55,6 @@ const loadingIndicator = useLoadingIndicator({ throttle: 0, hideDelay: 0 })
 const { pending: pageRequestsPending, overlayVisible } = usePageLoading()
 const pageBusy = computed(() => pageRequestsPending.value ||
   (loadingIndicator.isLoading.value && !loadingIndicator.error.value))
-const pageLoading = ref(false)
-const screenLoading = computed(() => booting.value || pageLoading.value)
-const initialLoad = ref(true)
 const pageContent = ref<HTMLElement | null>(null)
 const pageExitOpacity = 0.8
 let pageFade: Animation | undefined
@@ -76,7 +73,7 @@ if (import.meta.client) {
     const opacity = Number(style?.opacity ?? '1')
     const translate = style?.translate || 'none'
     cancelPageExit()
-    if (overlayVisible.value || screenLoading.value) return
+    if (overlayVisible.value) return
 
     pageFade?.cancel()
     // Run the exit while Nuxt prepares the destination.
@@ -103,45 +100,18 @@ if (import.meta.client) {
     cancelPageExit()
   })
 
-  watch(pageBusy, (busy, _, onCleanup) => {
-    if (!busy || booting.value) {
-      pageLoading.value = busy
-      return
-    }
-    const timer = window.setTimeout(() => { pageLoading.value = true }, 220)
-    onCleanup(() => window.clearTimeout(timer))
-  }, { immediate: true })
-  watch(screenLoading, (loading) => {
-    if (loading) overlayVisible.value = true
-    else initialLoad.value = false
-  })
-
-  let pageChanged = false
-  let showedLoader = false
-  watch([() => route.path, pageBusy, pageRequestsPending, overlayVisible], ([path, busy, pending, covered], [previousPath]) => {
-    if (path !== previousPath) pageChanged = !booting.value
-    if (covered) {
-      showedLoader = true
-      cancelPageExit()
-      pageFade?.cancel()
-      return
-    }
-
-    if (pageChanged && !pending && (!leavingPage || leavingPage.destination.path === path)) {
-      cancelPageExit()
-      pageFade?.cancel()
-      if (!showedLoader) {
-        pageFade = animateMotion(pageContent.value, [
-          { opacity: 0.45, translate: '0 var(--page-enter-offset)' },
-          { opacity: 1, translate: 'none' },
-        ], {
-          duration: 550,
-          easing: 'ease',
-        })
-      }
-      pageChanged = false
-    }
-    if (!busy) showedLoader = false
+  watch(() => route.path, (path) => {
+    if (leavingPage && leavingPage.destination.path !== path) return
+    cancelPageExit()
+    if (overlayVisible.value) return
+    pageFade?.cancel()
+    pageFade = animateMotion(pageContent.value, [
+      { opacity: 0.45, translate: '0 var(--page-enter-offset)' },
+      { opacity: 1, translate: 'none' },
+    ], {
+      duration: 550,
+      easing: 'ease',
+    })
   }, { flush: 'post' })
 }
 const headerScrolled = ref(false)
@@ -214,9 +184,12 @@ function resetFeed() { query.value = ''; category.value = '全部' }
     @pointercancel.passive="releaseTouchPress"
     @lostpointercapture.passive="releaseTouchPress"
   >
-    <Transition name="app-loading" @after-leave="overlayVisible = screenLoading">
-      <AppLoading v-if="screenLoading" :initial="initialLoad" />
+    <Transition name="app-loading" @after-leave="overlayVisible = false">
+      <AppLoading v-if="booting" />
     </Transition>
+    <div v-if="!overlayVisible && pageBusy" class="route-progress" role="status">
+      <span class="sr-only">正在翻开下一页</span>
+    </div>
     <SiteBackground />
     <a class="skip-link" href="#main-content">跳转到正文</a>
     <LiquidGlass as="header" class="site-header" :class="{ 'is-scrolled': headerScrolled }" :radius="30" :scale="24" :bevel-depth="12" :aberration="1.2" :tint="0.64" :frost="0.6">

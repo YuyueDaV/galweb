@@ -1,11 +1,12 @@
 import sharp, {type OutputInfo} from 'sharp'
-import {randomUUID} from 'node:crypto'
+import {createHash,randomUUID} from 'node:crypto'
 import {mkdir,writeFile,unlink,readFile,access,rename,readdir} from 'node:fs/promises'
 import path from 'node:path'
 import {Database} from './database'
 import {reject,staff,type Actor,Platform} from './platform'
 export class Assets {
  readonly directory=path.resolve(process.env.UPLOAD_DIR||'.data/uploads')
+ private backgroundVariants = new Map<number, { id: string; image: Promise<{ bytes: Buffer; etag: string }> }>()
  constructor(private db:Database,private platform:Platform){}
  capabilities(actor:Actor){staff(actor);return {version:2,preview:true,moderation:true,deletion:true}}
  async list(actor:Actor){staff(actor);return this.db.rows('SELECT a.id,a.user_id AS userId,u.nickname AS uploader,u.status AS ownerStatus,a.width,a.height,a.bytes,a.status,a.created_at AS createdAt FROM assets a JOIN users u ON u.id=a.user_id ORDER BY a.created_at DESC,a.id DESC LIMIT 200')}
@@ -33,6 +34,30 @@ export class Assets {
   return {id:storedId,url:'/api/assets/'+storedId,width:info.width,height:info.height}
  }
  async file(id:string){if(!/^[a-f0-9-]{36}$/.test(id))throw reject('图片不存在。',404);if(!(await this.db.rows("SELECT id FROM assets WHERE id=? AND status='active'",[id])).length)throw reject('图片不存在。',404);return path.join(this.directory,id+'.webp')}
+ async backgroundVariant(id: string, width: 960 | 1920) {
+  // Only retain the current image at each size, including any in-flight resize.
+  const cached = this.backgroundVariants.get(width)
+  if (cached?.id === id) return cached.image
+  const image = this.file(id).then(async (filename) => {
+   const original = await readFile(filename)
+   const input = sharp(original)
+   const metadata = await input.metadata()
+   // Uploads are already WebP. Avoid another lossy encode when they fit.
+   const bytes = Math.max(metadata.width, metadata.height) <= width ? original : await input
+    .resize({ width, height: width, fit: 'inside', withoutEnlargement: true })
+    .webp({ quality: width === 960 ? 76 : 82 })
+    .toBuffer()
+   return { bytes, etag: '"' + createHash('sha256').update(bytes).digest('hex') + '"' }
+  })
+  this.backgroundVariants.set(width, { id, image })
+  try {
+   return await image
+  } catch (error) {
+   if (this.backgroundVariants.get(width)?.image === image) this.backgroundVariants.delete(width)
+   if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw reject('图片不存在。', 404)
+   throw error
+  }
+ }
  async adminFile(actor:Actor,id:string){
   staff(await this.platform.actor(actor.id))
   if(!/^[a-f0-9-]{36}$/.test(id))throw reject('图片不存在。',404)

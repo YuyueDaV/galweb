@@ -46,25 +46,44 @@ test('管理员上传站点背景、访客生效、纯色预设和深色模式�
     await expect(page.getByRole('status').filter({ hasText: '站点配置已保存' })).toBeVisible()
     const visitor = await visitorContext.newPage()
     await visitor.goto('/')
-    await expect(visitor.locator('.site-background img')).toHaveAttribute('src', '/api/assets/' + id)
+    const backgroundPath = '/api/site-background/' + id
+    await expect(visitor.locator('.site-background img')).toHaveAttribute(
+      'src',
+      backgroundPath + '/1920.webp',
+    )
     await expect(visitor.locator('.site-background img')).toHaveJSProperty('naturalWidth', 1280)
+    const desktop = await staff.get(backgroundPath + '/1920.webp')
+    expect(desktop.headers()['cache-control']).toContain('public')
+    expect(desktop.headers()['etag']).toBeTruthy()
+    expect((await staff.get('/api/assets/' + id)).headers()['cache-control']).toContain('no-store')
+    await visitor.setViewportSize({ width: 390, height: 844 })
+    await expect(visitor.locator('.site-background img')).toHaveJSProperty('naturalWidth', 960)
+    await expect(visitor.locator('.site-background img')).toHaveJSProperty(
+      'currentSrc',
+      origin + backgroundPath + '/960.webp',
+    )
     // Removing a public background image must fall back without a broken backdrop.
     expect(
       (await staff.patch('/api/admin/assets/' + id, { headers, data: { status: 'hidden' } })).ok(),
     ).toBeTruthy()
     await visitor.reload()
     await expect(visitor.locator('.site-background img')).toHaveAttribute('src', /backgrounds\/autumn-/)
+    expect((await staff.get(backgroundPath + '/960.webp')).status()).toBe(404)
     expect(
       (await staff.patch('/api/admin/assets/' + id, { headers, data: { status: 'active' } })).ok(),
     ).toBeTruthy()
     await visitor.reload()
-    await expect(visitor.locator('.site-background img')).toHaveAttribute('src', '/api/assets/' + id)
+    await expect(visitor.locator('.site-background img')).toHaveAttribute(
+      'src',
+      backgroundPath + '/1920.webp',
+    )
     await page.getByRole('button', { name: '纯色背景', exact: true }).click()
     await page.getByRole('button', { name: '雾蓝', exact: true }).click()
     await save.click()
     await expect(page.getByRole('status').filter({ hasText: '站点配置已保存' })).toBeVisible()
     await visitor.reload()
     await expect(visitor.locator('.site-background img')).toHaveCount(0)
+    expect((await staff.get(backgroundPath + '/1920.webp')).status()).toBe(404)
     await expect(visitor.locator('.site-background')).toHaveCSS('background-color', 'rgb(232, 238, 245)')
     await visitor.getByRole('button', { name: '切换深色模式', exact: true }).click()
     await expect(visitor.locator('.site-background')).toHaveCSS('background-color', 'rgb(27, 37, 50)')

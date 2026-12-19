@@ -1,3 +1,21 @@
+.route-progress {
+  position: fixed;
+  z-index: 1900;
+  inset: 0 0 auto;
+  height: 3px;
+  pointer-events: none;
+  background: var(--orange);
+  transform-origin: left;
+  animation: route-progress 5s cubic-bezier(0.12, 0.8, 0.25, 1) 220ms both;
+}
+@keyframes route-progress {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(0.95); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .route-progress { animation: none; }
+}
+
 .tab-rail {
   position: relative;
   isolation: isolate;

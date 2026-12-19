@@ -43,7 +43,10 @@ test('社团页签在浅深色和手机上保持胶囊，图片按钮与个人�
         await expect(button).toHaveCSS('background-image', 'none')
         await expect(button).toHaveCSS('box-shadow', 'none')
         await expect(button).toHaveCSS('backdrop-filter', 'none')
-        expect(await button.evaluate((el) => el.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44)
+        // A fractional page translation can round a 44px rect to 43.99997 during entry.
+        await expect
+          .poll(() => button.evaluate((el) => el.getBoundingClientRect().height))
+          .toBeGreaterThanOrEqual(44)
       }
       await tabs.getByRole('button', { name: '活动相册', exact: true }).click()
       await expect(tabs.getByRole('button', { name: '活动相册', exact: true })).toHaveAttribute(
@@ -108,7 +111,7 @@ test('十二橙器标题使用计划名额，历史同票的实际数量与待�
     rank: Math.min(i + 1, 12),
     votes: Math.max(2, 13 - i),
   }))
-  await page.route('**/api/award-campaigns', (route) => route.fulfill({ json: [campaign] }))
+  await page.route('**/api/award-campaigns?view=overview*', (route) => route.fulfill({ json: [campaign] }))
   await page.route('**/api/award-campaigns/' + campaign.id, (route) =>
     route.fulfill({
       json: {
