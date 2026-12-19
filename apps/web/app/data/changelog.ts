@@ -13,6 +13,18 @@ type ChangelogEntry = {
 // Keep the most recent public updates first. Use the actual release tag when one exists.
 export const changelog: ChangelogEntry[] = [
   {
+    id: '2026-12-19',
+    date: '2026-12-19',
+    title: '首页加载与站内切页',
+    summary: '切换页面时可以继续使用导航。作品书架和十二橙器会先显示页面内容，再补齐数据。',
+    changes: [
+      { kind: '改进', text: '中文正文使用设备自带字体，减少首次打开时的下载量，标题保留原有字体。' },
+      { kind: '改进', text: '手机优先加载小尺寸背景图，更换背景时等新图准备好再淡入。' },
+      { kind: '改进', text: '全屏小橙子只在打开或刷新页面较慢时出现，站内切页改用顶部进度条或局部加载提示。' },
+      { kind: '改进', text: '十二橙器先显示活动标题和流程，届次与详情一起加载，无需等待书库。' },
+    ],
+  },
+  {
     id: '2026-12-14',
     date: '2026-12-14',
     title: '十二橙器加赛与并列名次',
