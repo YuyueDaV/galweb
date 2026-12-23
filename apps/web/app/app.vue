@@ -26,6 +26,13 @@ await Promise.all([
 ])
 const route = useRoute()
 const router = useRouter()
+// The notice removes its own query before showing the result, so keep it mounted.
+const oauthRequested = ref(false)
+onMounted(() => {
+  watch(() => route.query.oauth, (value) => {
+    if (['login', 'bound', 'error'].includes(String(value))) oauthRequested.value = true
+  }, { immediate: true })
+})
 const mobileOpen = ref(false)
 const mobileToggle = ref<HTMLButtonElement | null>(null)
 function closeMobileNav() {
@@ -286,7 +293,7 @@ function resetFeed() { query.value = ''; category.value = '全部' }
       <span><NuxtLink to="/about#join-club" class="footer-club-link">加入 QQ 群<AppIcon name="arrowUpRight" :size="12" /></NuxtLink><NuxtLink to="/changelog" class="footer-changelog-link">更新日志</NuxtLink>故事有终章，热爱有回响。<span class="footer-year">© {{ new Date().getFullYear() }}</span></span>
     </footer>
     <ForumDialogs />
-    <OAuthResultNotice />
+    <LazyOAuthResultNotice v-if="oauthRequested" />
     <Transition name="toast"><div v-if="toast" role="status" class="toast-message"><AppIcon name="check" :size="18" />{{ toast }}</div></Transition>
   </div>
 </template>

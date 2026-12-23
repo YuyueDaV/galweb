@@ -57,6 +57,11 @@ export function businessControllers(db:Database,auth:Auth,platform:Platform,cook
    voteLimit: poolVoteLimit.optional(),
  }).strict()
  @Controller('api') class AwardsController{
+  @Get('award-status')
+  async status() {
+    const campaign = await awards.publicStatus()
+    return { campaign, serverTime: Date.now() }
+  }
   @Get('award-campaigns')
   async campaigns(@Query('view') view:string, @Query('campaign') requested:string, @Req() req:Request) {
     if (view !== 'overview') return awards.campaigns()

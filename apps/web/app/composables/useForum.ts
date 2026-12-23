@@ -1,7 +1,6 @@
 import type { ForumPost,Reply,Category } from '~/types/forum'
-import { initialPosts } from '~/data/forum'
 export function useForum(){
- const auth=useAuth(),posts=useState<ForumPost[]>('forum-posts',()=>initialPosts.map(p=>({...p,likes:0,replies:0,views:0}))),replies=useState<Reply[]>('forum-replies',()=>[])
+ const auth=useAuth(),posts=useState<ForumPost[]>('forum-posts',()=>[]),replies=useState<Reply[]>('forum-replies',()=>[])
  const bookmarks=useState<string[]>('forum-bookmarks',()=>[]),likes=useState<string[]>('forum-likes',()=>[]),username=computed(()=>auth.user.value?.nickname||'')
  const composerWorkId=useState<number|null>('composer-work',()=>null)
  const pendingReactions=useState<string[]>('forum-pending-reactions',()=>[])

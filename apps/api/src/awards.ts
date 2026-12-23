@@ -112,6 +112,19 @@ export class Awards {
       )
     ).map((r) => normalizeCampaign({ ...decode(r.data), version: r.version }))
   }
+  async publicStatus() {
+    // An upcoming draft should not replace an ongoing vote on the homepage.
+    const [row] = await this.db.rows<Row<AwardCampaign>>(
+      `SELECT data,version FROM award_campaigns WHERE JSON_EXTRACT(data,'$.deletedAt') IS NULL
+       ORDER BY (JSON_UNQUOTE(JSON_EXTRACT(data,'$.phase')) IN ('nomination','voting')) DESC,
+                edition DESC LIMIT 1`,
+    )
+    if (!row) return null
+    const campaign = normalizeCampaign({ ...decode(row.data), version: row.version })
+    const { id, edition, phase, nominationStart, nominationEnd, votingStart, votingEnd } = campaign
+    return { id, edition, phase, nominationStart, nominationEnd, votingStart, votingEnd,
+      votingMode: awardVotingMode(campaign) }
+  }
   async overviewId(requested?: string) {
     // state() already returns the full list. Only resolve the initial selection here.
     const [row] = await this.db.rows<{ id: string }>(

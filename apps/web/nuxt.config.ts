@@ -22,6 +22,11 @@ export default defineNuxtConfig({
         : {}),
   },
   compatibilityDate: '2026-10-30',
+  experimental: {
+    defaults: {
+      nuxtLink: { prefetchOn: { visibility: false, interaction: true } },
+    },
+  },
   devtools: { enabled: false },
   telemetry: false,
   runtimeConfig: {

@@ -6,7 +6,9 @@ export interface ReplyThread {
   children: Reply[]
 }
 
-export function groupReplyThreads(replies: Reply[]) {
+export type ReplyOrder = 'oldest' | 'newest' | 'most-replied'
+
+export function groupReplyThreads(replies: Reply[], order: ReplyOrder = 'oldest') {
   const byId = new Map(replies.map((reply) => [reply.id, reply]))
   const threads = new Map<string, ReplyThread>()
   for (const reply of replies) {
@@ -27,5 +29,9 @@ export function groupReplyThreads(replies: Reply[]) {
     if (!threads.has(rootId)) threads.set(rootId, { id: rootId, root: byId.get(rootId), children: [] })
     if (reply.id !== rootId) threads.get(rootId)!.children.push(reply)
   }
-  return [...threads.values()]
+  // The API returns chronological rows. Reverse only roots, keeping conversations intact.
+  const grouped = [...threads.values()]
+  if (order === 'newest') return grouped.reverse()
+  if (order === 'most-replied') grouped.sort((a, b) => b.children.length - a.children.length)
+  return grouped
 }

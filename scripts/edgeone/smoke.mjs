@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { brotliDecompressSync, gunzipSync } from 'node:zlib'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { readFile, readdir } from 'node:fs/promises'
@@ -213,6 +214,24 @@ try {
   assert.match(html, /QQ 登录/)
   assert.match(html, /Discord 登录/)
 
+  assert.match(home.headers.get('vary'), /accept-encoding/i)
+  for (const [accept, codec, decode] of [
+    ['gzip, br', 'br', brotliDecompressSync],
+    ['br;q=0, gzip', 'gzip', gunzipSync],
+  ]) {
+    const compressed = await request('/', 'GET', undefined, { 'accept-encoding': accept })
+    assert.equal(compressed.headers.get('content-encoding'), codec)
+    const bytes = Buffer.from(await compressed.arrayBuffer())
+    assert.ok(bytes.length < Buffer.byteLength(html))
+    assert.match(decode(bytes).toString(), /澄之响首页/)
+    assert.match(compressed.headers.get('cache-control'), /no-store/)
+  }
+  const identity = await request('/', 'GET', undefined, { 'accept-encoding': 'br;q=0,gzip;q=0' })
+  assert.equal(identity.headers.get('content-encoding'), null)
+  const session = await request('/', 'GET', undefined, {
+    cookie: '__Host-czx_session=fixture', 'accept-encoding': 'gzip,br',
+  })
+  assert.equal(session.headers.get('content-encoding'), null)
   const page = await request('/account')
   assert.equal(page.status, 200)
   assert.match(page.headers.get('content-type'), /text\/html/)

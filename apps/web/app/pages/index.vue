@@ -147,6 +147,7 @@ useSeoMeta({ title:()=>settings.value.title+' · 澄之响',description:()=>sett
       </div>
     </section>
 
+    <HomeAwardStatus />
     <div v-if="settings.announcement" class="site-announcement" role="status"><AppIcon name="bell" :size="16" />{{ settings.announcement }}</div><div class="home-intro-line"><span><span class="status-dot"></span>一个属于视觉小说爱好者的温柔角落</span><span>HELLO, FELLOW READER <AppIcon name="leaf" :size="14" /></span></div>
 
     <div class="community-grid">
@@ -190,7 +191,6 @@ useSeoMeta({ title:()=>settings.value.title+' · 澄之响',description:()=>sett
           </div>
           <p v-if="feedError&&visiblePosts.length" class="form-error" role="alert">{{ feedError }}</p><button v-if="hasMore&&!pending" class="load-more" :disabled="loadingFeed" @click="more">{{ loadingFeed?'正在加载…':'再听听更多故事' }}<AppIcon name="chevronDown" :size="16" /></button><p v-else-if="visiblePosts.length&&!pending&&!loadingFeed" class="feed-end"><span></span>故事还在继续，等你写下下一页。<span></span></p>
         </section>
-        <NuxtLink to="/awards" class="awards-banner"><div><span class="small-kicker">THE TWELVE ORANGES / VOL. 02</span><h2>新一届十二橙器，等你的喜欢。</h2><p>参与作品提名与投票，也可以重温第一届书单</p></div><span class="awards-banner-mark">12<span><DecorativeSpark /></span></span><span class="round-arrow"><AppIcon name="arrowUpRight" :size="22" /></span></NuxtLink>
       </div>
       <CommunityRail />
     </div>
@@ -358,17 +358,9 @@ useSeoMeta({ title:()=>settings.value.title+' · 澄之响',description:()=>sett
     line-height: 1.5;
     overflow-wrap: anywhere;
   }
-  .feed-section :is(.load-more, .empty-state p, .empty-state .button),
-  .awards-banner p {
+  .feed-section :is(.load-more, .empty-state p, .empty-state .button) {
     font-size: 0.875rem;
     line-height: 1.6;
-  }
-  .awards-banner h2 {
-    font-size: 1.25rem;
-    line-height: 1.45;
-  }
-  .awards-banner .small-kicker {
-    font-size: 0.625rem;
   }
 }
 </style>

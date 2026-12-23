@@ -1,4 +1,5 @@
 import test from 'node:test'
+import { awardStatus, countdown } from '../apps/web/app/utils/award-status.ts'
 import {
   DEFAULT_BALLOT_RULES,
   newAwardBallotRules,
@@ -374,4 +375,23 @@ test('阶段不可跳跃或倒退，待审核或无候选时禁止开放投票',
   assert.equal(validatePhaseTransition('voting', 'results', 0, 1), '')
   assert.equal(validatePhaseTransition('results', 'archived', 0, 1), '')
   assert.notEqual(validatePhaseTransition('archived', 'results', 0, 1), '')
+})
+
+test('首页活动按开放窗口切换，未设时间时不生成虚假倒计时', () => {
+  const now = Date.UTC(2026, 11, 24)
+  const campaign = {
+    phase: 'nomination',
+    nominationStart: new Date(now + 3000).toISOString(),
+    nominationEnd: new Date(now + 6000).toISOString(),
+  }
+  assert.equal(awardStatus(null, now).deadline, undefined)
+  assert.equal(awardStatus(campaign, now).prefix, '距开始')
+  assert.equal(awardStatus(campaign, now + 3000).action, '参与提名')
+  assert.equal(awardStatus(campaign, now + 6000).label, '提名已截止')
+  assert.equal(awardStatus({phase:'voting', votingEnd:null}, now).deadline, undefined)
+  assert.equal(awardStatus({phase:'voting', votingMode:'supplementary'}, now).label, '补充投票中')
+  assert.equal(awardStatus({phase:'results'}, now).action, '查看结果')
+  assert.equal(awardStatus({phase:'archived'}, now).action, '回顾书单')
+  assert.equal(countdown(now + 86400001, now), '1天 00:00:01')
+  assert.equal(countdown(now - 1, now), '00:00:00')
 })
