@@ -64,8 +64,11 @@ test('实时排名每五秒更新、同分并列、失败保留数据，手机�
     })
   })
   await page.goto('/awards')
+  const searchBox = page.getByRole('textbox', { name: '搜索候选作品' })
+  await searchBox.fill('实时作品A')
   await page.getByRole('checkbox', { name: '投票给实时作品A', exact: true }).check()
   await page.getByRole('button', { name: '实时排名', exact: true }).click()
+  await expect(searchBox).toHaveValue('')
   const panel = page.getByRole('region', { name: '实时分数排名', exact: true })
   await expect(panel.locator('.ranking-list li').first()).toContainText('实时作品A')
   scores[1] = 5
@@ -85,9 +88,13 @@ test('实时排名每五秒更新、同分并列、失败保留数据，手机�
   await expect(panel.getByRole('alert')).toHaveCount(0)
   expect(details).toBeGreaterThanOrEqual(5)
   await page.getByRole('button', { name: '候选作品', exact: true }).click()
+  await expect(searchBox).toHaveValue('实时作品A')
   await expect(page.getByRole('checkbox', { name: '投票给实时作品A', exact: true })).toBeChecked()
   campaign.votingRule = 'weighted-v1'
-  await page.clock.runFor(5100)
+  const beforeIdle = details
+  await page.clock.runFor(21000)
+  expect(details).toBe(beforeIdle)
+  await page.clock.runFor(10000)
   await page.getByRole('button', { name: '我的选票', exact: true }).click()
   const ballot = page.getByRole('region', { name: '真爱与喜爱选票', exact: true })
   await ballot.locator('select').first().selectOption('c0')
@@ -215,6 +222,11 @@ test('超管投票期间补录作品、改资料来源与提名人、移除恢�
     ).ok(),
   ).toBeTruthy()
   await phase('voting')
+  const overview = await (await page.request.get('/api/award-campaigns/' + campaign.id)).json()
+  const liveUrl = '/api/award-campaigns/' + campaign.id + '/live?roster=' + overview.rosterKey
+  expect(await (await page.request.get(liveUrl)).json()).toEqual({ unchanged: true })
+  const firstScores = await (await page.request.get(liveUrl + '&scores=initial')).json()
+  expect(firstScores.scoreKey).toBeTruthy()
   expect(
     (
       await page.request.put('/api/award-campaigns/' + campaign.id + '/ballot', {
@@ -228,6 +240,13 @@ test('超管投票期间补录作品、改资料来源与提名人、移除恢�
       })
     ).ok(),
   ).toBeTruthy()
+  const changed = await (await page.request.get(liveUrl + '&scores=' + firstScores.scoreKey)).json()
+  expect(changed.scores[0].votes).toBeGreaterThan(0)
+  expect(Object.keys(changed).sort()).toEqual(['ballotCount', 'scoreKey', 'scores'])
+  expect(changed.scores[0]).not.toHaveProperty('nominations')
+  expect(await (await page.request.get(liveUrl + '&scores=' + changed.scoreKey)).json()).toEqual({
+    unchanged: true,
+  })
   await page.goto('/admin/awards?campaign=' + campaign.id)
   await page.getByRole('button', { name: '提名审核', exact: true }).click()
   await expect(page.getByRole('combobox', { name: '审核记录筛选', exact: true })).toHaveValue('all')

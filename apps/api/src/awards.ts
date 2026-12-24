@@ -1,6 +1,6 @@
 import { notifyUser } from './notifications'
 import { Broadcasts } from './broadcasts'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import type { PoolConnection } from 'mysql2/promise'
 import { Database } from './database'
 import { Platform, staff, owner, reject, type Actor } from './platform'
@@ -220,14 +220,144 @@ export class Awards {
     }
     return stored.rounds?.[0] ? combineAwardRoundResults(stored.rounds[0].results, live) : live
   }
+  private async ballotDetails(
+    tx: PoolConnection,
+    campaign: AwardCampaign,
+    stored: StoredResults,
+    recommendationCandidates: ReturnType<typeof collectAwardCandidates>,
+    allBallots: AwardBallot[],
+    isStaff: boolean,
+  ) {
+    const eligibleIds = awardVotingCandidates(campaign, recommendationCandidates).map((item) => item.id)
+    const roundBallots = [
+      ...(stored.rounds || []).flatMap((previous) =>
+        previous.ballots.map((ballot) => ({
+          ...ballot,
+          round: previous.round,
+          mode: previous.mode || ((previous.round === 1 ? 'standard' : 'supplementary') as AwardVotingMode),
+          eligibleCandidateIds: previous.candidateIds,
+        })),
+      ),
+      ...allBallots.map((ballot) => ({
+        ...ballot,
+        round: campaign.votingRound || 1,
+        mode: awardVotingMode(campaign),
+        eligibleCandidateIds: eligibleIds,
+      })),
+    ]
+    const ids = [...new Set(roundBallots.map((ballot) => ballot.accountId))]
+    const users = ids.length
+      ? await this.db.rows<{ id: string; nickname: string; status: string }>(
+          'SELECT id,nickname,status FROM users WHERE id IN (' + ids.map(() => '?').join(',') + ')',
+          ids,
+          tx,
+        )
+      : []
+    const names = new Map(
+      users.map((user) => [user.id, user.status === 'deleted' ? '已注销用户' : user.nickname]),
+    )
+    const recommendations: AwardPublicRecommendation[] =
+      campaign.votingRule === 'weighted-v1'
+        ? roundBallots.flatMap((ballot) => {
+            if (ballot.mode === 'tie-break') return []
+            const pool = ballot.eligibleCandidateIds
+              ? recommendationCandidates.filter((candidate) =>
+                  ballot.eligibleCandidateIds!.includes(candidate.id),
+                )
+              : ballot.round === 2
+                ? recommendationCandidates.filter(
+                    (candidate) => !campaign.lockedCandidateIds?.includes(candidate.id),
+                  )
+                : recommendationCandidates
+            if (
+              validateWeightedBallot(
+                {
+                  loveIds: ballot.loveIds,
+                  loveId: ballot.loveId || null,
+                  likeIds: ballot.likeIds || [],
+                  recommendations: ballot.recommendations || [],
+                },
+                pool,
+                ballotRules(campaign),
+              )
+            )
+              return []
+            return (ballot.recommendations || [])
+              .filter((item) => isAwardRecommendationValid(ballot, item.candidateId))
+              .map(({ candidateId, text }) => ({
+                candidateId,
+                text,
+                authorName: names.get(ballot.accountId) || '已注销用户',
+                round: ballot.round,
+              }))
+          })
+        : []
+    const ballots: AwardAdminBallot[] = isStaff
+      ? roundBallots.map(({ eligibleCandidateIds: _eligibleCandidateIds, ...ballot }) => ({
+          ...ballot,
+          accountName: names.get(ballot.accountId) || '已注销用户',
+        }))
+      : []
+    return { recommendations, ballots }
+  }
+
+  // Campaign.version alone doesn't change on edits to individual nominations.
+  private rosterKey(campaign: AwardCampaign, nominations: AwardNomination[], actor?: Actor) {
+    const visible = nominations.filter(n =>
+      (actor && actor.role !== 'member') || n.status === 'approved' || n.status === 'pending' || n.accountId === actor?.id,
+    ).sort((a, b) => a.id.localeCompare(b.id))
+    return createHash('sha256')
+      .update(JSON.stringify([campaign.id, campaign.version, actor?.id, actor?.role, visible]))
+      .digest('base64url')
+  }
+
+  async live(id: string, actor: Actor | undefined, roster: string, scores?: string, includeRecommendations = false) {
+    // A consistent read, without the write lock used when changing stages or voting.
+    return this.db.transaction(async (tx) => {
+      const [row] = await this.db.rows<Row<AwardCampaign>>(
+        "SELECT data, version FROM award_campaigns WHERE id=? AND JSON_EXTRACT(data,'$.deletedAt') IS NULL", [id], tx,
+      )
+      if (!row) return { reload: true }
+      const campaign = normalizeCampaign({ ...decode(row.data), version: row.version })
+      const nominations = await this.nominations(id, tx)
+      if (this.rosterKey(campaign, nominations, actor) !== roster) return { reload: true }
+      if (scores === undefined || campaign.phase !== 'voting') return { unchanged: true }
+      // Check visibility before even reading ballot revisions. A change token can reveal activity.
+      if (awardVotingMode(campaign) === 'tie-break' && (!actor || actor.role === 'member'))
+        return { unchanged: true }
+
+      // Ballot edits increment version. Moderation also updates the campaign audit log,
+      // but deliberately doesn't invalidate the member's ballot version.
+      const [stamp] = await this.db.rows(
+        `SELECT COUNT(*) AS total, SUM(version) AS revisions,
+          (SELECT COUNT(*) FROM audit_logs WHERE campaign_id=?) AS events
+         FROM award_ballots WHERE campaign_id=?`, [id, id], tx,
+      )
+      const scoreKey = createHash('sha256').update(JSON.stringify([roster, stamp, includeRecommendations])).digest('base64url')
+      if (scoreKey === scores) return { unchanged: true }
+      const ballots = await this.ballots(id, tx)
+      const stored = await this.storedResults(id, tx)
+      const candidates = collectAwardCandidates(nominations, id)
+      const ranked = this.resultSnapshot(campaign, stored, candidates, ballots)
+      const recommendations = includeRecommendations && campaign.votingRule === 'weighted-v1'
+        ? (await this.ballotDetails(tx, campaign, stored, candidates, ballots, false)).recommendations
+        : undefined
+      return {
+        scoreKey,
+        recommendations,
+        ballotCount: ballots.length + (stored.rounds || []).reduce((sum, round) => sum + round.ballotCount, 0),
+        scores: ranked.map(({ id, rank, votes, tieBreakScores, rankSlot, qualifiedRound, loveVotes, likeVotes, recommendationCount }) =>
+          ({ id, rank, votes, tieBreakScores, rankSlot, qualifiedRound, loveVotes, likeVotes, recommendationCount })),
+      }
+    })
+  }
   async state(id: string, actor?: Actor) {
     return this.db.transaction(async (tx) => {
       const campaign = await this.campaign(id, tx),
         nominations = await this.nominations(id, tx)
       const isStaff = !!actor && actor.role !== 'member',
         ended = ['results', 'archived'].includes(campaign.phase)
-      const round = campaign.votingRound || 1,
-        stored = await this.storedResults(id, tx)
+      const stored = await this.storedResults(id, tx)
       const studios = await this.linkedStudios([...nominations, ...(stored.results || [])], tx)
       const hideLive = !isStaff && campaign.phase === 'voting' && awardVotingMode(campaign) === 'tie-break'
       const current = hideLive ? [] : await this.ballots(id, tx),
@@ -267,35 +397,6 @@ export class Awards {
             )
           ).map((row) => decode(row.data))
         : current
-      const roundBallots = [
-        ...(stored.rounds || []).flatMap((previous) =>
-          previous.ballots.map((ballot) => ({
-            ...ballot,
-            round: previous.round,
-            mode: previous.mode || ((previous.round === 1 ? 'standard' : 'supplementary') as AwardVotingMode),
-            eligibleCandidateIds: previous.candidateIds,
-          })),
-        ),
-        ...allBallots.map((ballot) => ({
-          ...ballot,
-          round,
-          mode: awardVotingMode(campaign),
-          eligibleCandidateIds: awardVotingCandidates(campaign, recommendationCandidates).map(
-            (item) => item.id,
-          ),
-        })),
-      ]
-      const ids = [...new Set(roundBallots.map((ballot) => ballot.accountId))]
-      const users = ids.length
-        ? await this.db.rows<{ id: string; nickname: string; status: string }>(
-            'SELECT id,nickname,status FROM users WHERE id IN (' + ids.map(() => '?').join(',') + ')',
-            ids,
-            tx,
-          )
-        : []
-      const names = new Map(
-        users.map((user) => [user.id, user.status === 'deleted' ? '已注销用户' : user.nickname]),
-      )
       const currentNominations = new Map(nominations.map((item) => [item.id, item]))
       const sanitize = (n: AwardNomination) => {
         const latest = currentNominations.get(n.id) || n
@@ -316,50 +417,12 @@ export class Awards {
           ? displayed
           : { ...displayed, accountId: '', reviewedBy: undefined, reviewNote: undefined }
       }
-      const recommendations: AwardPublicRecommendation[] =
-        campaign.votingRule === 'weighted-v1'
-          ? roundBallots.flatMap((ballot) => {
-              if (ballot.mode === 'tie-break') return []
-              const pool = ballot.eligibleCandidateIds
-                ? recommendationCandidates.filter((candidate) =>
-                    ballot.eligibleCandidateIds!.includes(candidate.id),
-                  )
-                : ballot.round === 2
-                  ? recommendationCandidates.filter(
-                      (candidate) => !campaign.lockedCandidateIds?.includes(candidate.id),
-                    )
-                  : recommendationCandidates
-              if (
-                validateWeightedBallot(
-                  {
-                    loveIds: ballot.loveIds,
-                    loveId: ballot.loveId || null,
-                    likeIds: ballot.likeIds || [],
-                    recommendations: ballot.recommendations || [],
-                  },
-                  pool,
-                  ballotRules(campaign),
-                )
-              )
-                return []
-              return (ballot.recommendations || [])
-                .filter((item) => isAwardRecommendationValid(ballot, item.candidateId))
-                .map(({ candidateId, text }) => ({
-                  candidateId,
-                  text,
-                  authorName: names.get(ballot.accountId) || '已注销用户',
-                  round: ballot.round,
-                }))
-            })
-          : []
-      const ballots: AwardAdminBallot[] = isStaff
-        ? roundBallots.map(({ eligibleCandidateIds: _eligibleCandidateIds, ...ballot }) => ({
-            ...ballot,
-            accountName: names.get(ballot.accountId) || '已注销用户',
-          }))
-        : []
+      const { recommendations, ballots } = await this.ballotDetails(
+        tx, campaign, stored, recommendationCandidates, allBallots, isStaff,
+      )
       return {
         campaign,
+        rosterKey: this.rosterKey(campaign, nominations, actor),
         campaigns: await this.campaigns(tx),
         nominations: nominations
           .filter(

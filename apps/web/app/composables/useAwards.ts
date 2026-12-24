@@ -29,6 +29,7 @@ const fallback: AwardCampaign = {
   version: 0,
 }
 type AwardDetail = {
+  rosterKey?: string
   campaign: AwardCampaign
   nominations: AwardNomination[]
   myBallot: (AwardBallot & { version: number }) | null
@@ -40,6 +41,8 @@ type AwardDetail = {
   audit: AwardAuditEntry[]
 }
 type AwardRuntime = {
+  rosterKey?: string
+  scoreKey?: string
   listFetchedAt?: number
   pending?: { id: string; account: string; list: boolean; task: Promise<void> }
 }
@@ -116,6 +119,7 @@ export function useAwards() {
         id = overview?.campaign.id ?? list.find((c) => c.id === requestedId)?.id ?? list[0]?.id ?? ''
       }
       if (!id) {
+        runtime.rosterKey = runtime.scoreKey = undefined
         selectedCampaignId.value = ''
         current.value = { ...fallback, id: '' }
         nominations.value = []
@@ -136,6 +140,8 @@ export function useAwards() {
       }
       const data = overview ?? await auth.request<AwardDetail>('/award-campaigns/' + id)
       if (sequence !== revision.value || activeAccount !== (auth.user.value?.id || '')) return
+      runtime.rosterKey = data.rosterKey
+      runtime.scoreKey = undefined
       if (JSON.stringify(current.value) !== JSON.stringify(data.campaign)) current.value = data.campaign
       nominations.value = data.nominations
       if (JSON.stringify(myBallot.value) !== JSON.stringify(data.myBallot)) myBallot.value = data.myBallot
@@ -159,6 +165,45 @@ export function useAwards() {
     })
     runtime.pending = { id: requestedId, account, list: listRequired, task }
     return task
+  }
+  async function refreshLive(view: 'candidates' | 'ranking' | 'status' | 'manual', signal: AbortSignal) {
+    const scores = view !== 'status'
+    const id = campaign.value.id
+    if (!id || runtime.pending) return
+    if (view === 'manual' || !runtime.rosterKey) return refresh({ list: false })
+    const sequence = revision.value
+    const account = auth.user.value?.id
+    const data = await $fetch<{
+      reload?: boolean
+      scoreKey?: string
+      recommendations?: AwardPublicRecommendation[]
+      scores?: Omit<AwardResult, 'title' | 'studio' | 'coverRank' | 'nominations'>[]
+      ballotCount?: number
+    }>('/api/award-campaigns/' + encodeURIComponent(id) + '/live', {
+      query: { view, roster: runtime.rosterKey, scores: scores ? runtime.scoreKey || 'initial' : undefined },
+      signal, timeout: 10000, retry: 0,
+    })
+    if (signal.aborted || revision.value !== sequence || auth.user.value?.id !== account || id !== selectedCampaignId.value) return
+    if (data.reload) return refresh()
+    if (!scores) return
+    if (data.scores) {
+      const previous = new Map(results.value.map(item => [item.id, item]))
+      if (data.scores.some(item => !previous.has(item.id))) return refresh()
+      const next = data.scores.map(score => {
+        const item = previous.get(score.id)!
+        const { title, studio, coverRank, nominations } = item
+        if (score.votes === item.votes && score.rank === item.rank && score.rankSlot === item.rankSlot &&
+          score.loveVotes === item.loveVotes && score.likeVotes === item.likeVotes &&
+          score.qualifiedRound === item.qualifiedRound && score.recommendationCount === item.recommendationCount &&
+          JSON.stringify(score.tieBreakScores) === JSON.stringify(item.tieBreakScores)) return item
+        return { title, studio, coverRank, nominations, ...score }
+      })
+      if (next.length !== results.value.length || next.some((item, i) => item !== results.value[i])) results.value = next
+      ballotCount.value = data.ballotCount ?? ballotCount.value
+      if (data.recommendations) recommendations.value = data.recommendations
+      runtime.scoreKey = data.scoreKey
+    }
+    lastUpdated.value = Date.now()
   }
   async function initialize() {
     const task = refresh()
@@ -200,6 +245,7 @@ export function useAwards() {
     ballotCount,
     online,
     lastUpdated,
+    refreshLive,
     initialize,
     refresh,
     persist: initialize,

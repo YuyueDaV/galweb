@@ -40,7 +40,9 @@ test('首页复用 SSR 配置、只加载一次帖子与话题，弹窗打开前
     await document.fonts.ready
   })
   expect([...fonts].filter((path) => path.includes('/noto-sans-sc-'))).toEqual([])
-  expect([...fonts].some((path) => path.includes('/noto-serif-sc-'))).toBeTruthy()
+  expect([...fonts].filter((path) => path.includes('/noto-serif-sc-'))).toEqual([
+    '/fonts/generated/noto-serif-sc-home-700.woff2',
+  ])
   await expect(page.locator('.markdown-editor')).toHaveCount(0)
   await expect(page.locator('.topic-picker')).toHaveCount(0)
   await expect(page.getByRole('dialog', { name: '很高兴，再次遇见你。' }).locator('form')).toHaveCount(0)

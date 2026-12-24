@@ -122,6 +122,12 @@ test('管理员创建修改删除活动；自定义分值、互斥选票、推�
     await expect(visitor.locator('.weighted-ballot [role=status]')).toContainText('已提交')
     await visitor.reload()
     await expect(visitor.getByLabel(/真爱票 1/)).toHaveValue(first.candidateId)
+    const overview = await (await member.request.get('/api/award-campaigns/' + id)).json()
+    const candidateUpdates =
+      '/api/award-campaigns/' + id + '/live?view=candidates&roster=' + overview.rosterKey + '&scores='
+    const visible = await (await member.request.get(candidateUpdates + 'initial')).json()
+    expect(visible.recommendations).toEqual(overview.recommendations)
+    expect(visible.recommendations).toHaveLength(1)
     await page.getByRole('button', { name: '投票数据', exact: true }).click()
     const record = page.locator('.award-ballot-record').filter({ hasText: '投给真爱作品的额外推荐词。' })
     await record.locator('summary').click()
@@ -130,6 +136,9 @@ test('管理员创建修改删除活动；自定义分值、互斥选票、推�
     await expect(record.getByText('投给真爱作品的额外推荐词。', { exact: true })).toBeVisible()
     const moderated = await (await member.request.get('/api/award-campaigns/' + id)).json()
     expect(moderated.recommendations).toEqual([])
+    const afterReview = await (await member.request.get(candidateUpdates + visible.scoreKey)).json()
+    expect(afterReview.recommendations).toEqual([])
+    expect(afterReview.scores.find((row: { id: string }) => row.id === first.candidateId).votes).toBe(5)
     expect(moderated.results.find((r: { id: string }) => r.id === first.candidateId).votes).toBe(5)
     const downloadReady = page.waitForEvent('download')
     await page.getByRole('button', { name: '导出 Excel', exact: true }).click()

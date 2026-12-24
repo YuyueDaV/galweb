@@ -128,7 +128,7 @@ useSeoMeta({ title:()=>settings.value.title+' · 澄之响',description:()=>sett
 </script>
 
 <template>
-  <div>
+  <div class="community-home">
     <section class="home-hero" aria-labelledby="hero-title">
       <div class="hero-grid" aria-hidden="true"></div><div class="hero-copy"><p class="hero-kicker"><span class="small-spark"><DecorativeSpark /></span> NJIT · VISUAL NOVEL CLUB</p><h1 id="hero-title">故事之外，<br>总有新的<span class="hero-echo">回响<span class="title-spark" aria-hidden="true"><DecorativeSpark /></span></span>。</h1><p class="hero-description">{{ settings.title }}<br>{{ settings.description }}</p><div class="hero-links"><a href="#discussions" class="button hero-button">去听听大家的故事<AppIcon name="arrowUpRight" :size="17" /></a><NuxtLink to="/about" class="hero-about">认识澄之响<AppIcon name="arrowRight" :size="15" /></NuxtLink><NuxtLink to="/about#join-club" class="hero-about">加入 QQ 群<AppIcon name="users" :size="15" /></NuxtLink></div><div class="hero-caption"><span class="tiny-line"></span> FOR EVERY STORY, AND EVERY ONE OF YOU.</div></div>
       <div class="hero-art" aria-hidden="true">
@@ -198,6 +198,18 @@ useSeoMeta({ title:()=>settings.value.title+' · 澄之响',description:()=>sett
 </template>
 
 <style scoped>
+@font-face {
+  font-family: 'CZX Headline';
+  font-weight: 700;
+  font-display: swap;
+  src: url('/fonts/generated/noto-serif-sc-home-700.woff2') format('woff2');
+}
+.community-home {
+  --serif: 'Source Han Serif SC', 'Songti SC', SimSun, serif;
+}
+#hero-title {
+  font-family: 'CZX Headline', var(--serif);
+}
 .active-filters {
   padding: 4px 12px;
   margin-block: 8px;

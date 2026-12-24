@@ -1,10 +1,9 @@
 <script setup lang="ts">
 import { coverUrl as archiveCoverUrl } from '~/data/forum'
 import { ballotRules, phaseNames, formatAwardTime, formatNominationTime, nominationDisplayName, nominationDisplayReason, nominationDisplaySource, campaignWindowMessage, normalizeWorkTitle, awardVotingMode, awardTieBreakVoteLimit, findAwardTieGroups, requiresAwardTieBreak } from '~/utils/awards'
-import type { AwardCandidate } from '~/types/awards'
+import type { AwardCandidate, AwardPublicRecommendation } from '~/types/awards'
 import type { AwardArchiveEntry } from '~/types/award-archive'
 import type { BangumiSubject } from '~/types/catalog'
-import { animateMotion } from '~/utils/animate-motion'
 
 const { data: works, refresh: refreshWorks, error: catalogError, status: catalogStatus } = useWorkCatalog({ lazy: true, server: false })
 const catalogFetchedAt = useState<number>('work-catalog-summary-at', () => 0)
@@ -68,12 +67,9 @@ async function loadActivity(keepContent = false) {
 const identity = usePreviewIdentity()
 const { campaign, campaigns, selectedCampaignId, visibleCandidates: candidates, myNominations, myBallot, results } = awards
 const { notify } = useForum()
-const tab = ref('candidates')
+const { tab, search, queries, visited, tabPanel, weightedBallotPanel, switchTab, resetTabs } = useAwardTabs()
 const tabRail = ref<HTMLDivElement | null>(null)
 const tabHighlight = ref<HTMLSpanElement | null>(null)
-const tabPanel = ref<HTMLDivElement | null>(null)
-const weightedBallotPanel = ref<HTMLDivElement | null>(null)
-const search = ref('')
 const selected = ref<string[]>([])
 const nominationDialog = ref<HTMLDialogElement | null>(null)
 const formTitle = ref('')
@@ -87,43 +83,21 @@ watch(manualExistingWork, (work) => {
 const ballotError = ref('')
 const now = ref(Date.now())
 let clock: ReturnType<typeof setInterval> | undefined
-const liveError=ref(''),liveRefreshing=ref(false)
-let lastPollAt=0
-async function refreshScores(){
-  if(liveRefreshing.value)return
-  liveRefreshing.value=true
-  try{await awards.refresh({list:false});liveError.value=''}catch(cause){liveError.value=(cause as Error).message}finally{liveRefreshing.value=false}
-}
-function refreshVisibleScores(){if(!document.hidden&&activityReady.value&&campaign.value.phase!=='archived')void refreshScores()}
-
+const { liveRefreshing, liveError, refreshScores } = useAwardPolling(campaign, activityReady, tab, awards.refreshLive)
 onMounted(() => {
   void loadActivity()
-  lastPollAt=Date.now()
-  document.addEventListener('visibilitychange',refreshVisibleScores)
-  window.addEventListener('online',refreshVisibleScores)
-  // Register synchronously: leaving during initialization must still clear it.
-  clock = setInterval(() => {
-    now.value = Date.now()
-    if (activityReady.value && !document.hidden && campaign.value.phase !== 'archived'&&now.value-lastPollAt>=(campaign.value.phase==='voting'?5000:15000)) {
-      lastPollAt=now.value
-      void refreshScores()
-    }
-  }, 5000)
+  clock = setInterval(() => { now.value = Date.now() }, 5000)
 })
 onBeforeUnmount(() => {
   activityRevision++
   coverUploadVersion++
-  panelAnimation?.cancel()
-  if (clock) clearInterval(clock)
-  document.removeEventListener('visibilitychange',refreshVisibleScores)
-  window.removeEventListener('online',refreshVisibleScores)
+  clearInterval(clock)
 })
 watch(
   ()=>JSON.stringify([selectedCampaignId.value,campaign.value.votingRound,myBallot.value?.id,myBallot.value?.version]),
   () => {
     selected.value = [...(myBallot.value?.candidateIds || [])]
     ballotError.value = ''
-    search.value = ''
   },
   { immediate: true },
 )
@@ -134,7 +108,7 @@ const nominationCount = computed(
 )
 const availableCandidates = computed(() =>
   candidates.value.filter((candidate) =>
-    `${candidate.title} ${candidate.studio}`.toLowerCase().includes(search.value.trim().toLowerCase()),
+    `${candidate.title} ${candidate.studio}`.toLowerCase().includes(queries.candidates.trim().toLowerCase()),
   ),
 )
 const nominationWindow = computed(() => campaignWindowMessage(campaign.value, 'nomination', now.value))
@@ -173,28 +147,28 @@ const hideTieBreakScores = computed(() =>
 )
 const showRankingTab = computed(() => (campaign.value.phase === 'voting' && !hideTieBreakScores.value) || ended.value)
 const positionTabHighlight = useTabHighlight(tabRail, tabHighlight, tab)
-let panelAnimation: Animation | undefined
 
 watch(showRankingTab, (visible) => {
-  if (!visible && tab.value === 'ranking') tab.value = 'candidates'
+  if (!visible && tab.value === 'ranking') switchTab('candidates')
 })
 watch(showRankingTab, () => positionTabHighlight(false), { flush: 'post' })
 
-watch(tab, (current) => {
-  panelAnimation?.cancel()
-  const panel = current === 'ballot' && weighted.value ? weightedBallotPanel.value : tabPanel.value
-  if (!panel?.firstElementChild) return
-  panelAnimation = animateMotion(panel, [
-    { opacity: 0, transform: 'translateY(6px)' },
-    { opacity: 1, transform: 'none' },
-  ], { duration: 160, easing: 'ease-out' })
-}, { flush: 'post' })
+watch([() => campaign.value.id, () => campaign.value.votingRound, () => auth.user.value?.id], resetTabs)
 
 const archived = computed(() => campaign.value.phase === 'archived')
 const resultById = computed(() => new Map(results.value.map((item) => [item.id, item])))
 const qualifiedCount = computed(() => results.value.filter((item) => item.votes > 0).length)
 const isLocked = (id: string) => !!campaign.value.lockedCandidateIds?.includes(id)
-const recommendationsFor = (id: string) => awards.recommendations.value.filter((entry) => entry.candidateId === id)
+const recommendationsById = computed(() => {
+  const groups = new Map<string, AwardPublicRecommendation[]>()
+  for (const entry of awards.recommendations.value) {
+    const list = groups.get(entry.candidateId) || []
+    list.push(entry)
+    groups.set(entry.candidateId, list)
+  }
+  return groups
+})
+const recommendationsFor = (id: string) => recommendationsById.value.get(id) || []
 const winners = computed(() =>
   results.value
     .filter((item) => item.votes > 0 && item.rank <= campaign.value.winnerCount)
@@ -250,7 +224,7 @@ useSeoMeta({ title: () => activityReady.value?`${campaign.value.title} · 澄之
 
 watch(() => route.query.campaign, () => {
   selected.value = []
-  tab.value = 'candidates'
+  resetTabs()
   void loadActivity()
 })
 watch(() => auth.user.value?.id, (id, previous) => {
@@ -291,7 +265,7 @@ async function submitNomination() {
     })
     await refreshWorks()
     nominationDialog.value?.close()
-    tab.value = 'mine'
+    switchTab('mine')
     notify('提名已提交，等待管理员审核。')
   } catch (error) {
     formError.value = error instanceof Error ? error.message : '提名提交失败。'
@@ -395,11 +369,11 @@ async function withdrawBallot() {
     <template v-if="!campaigns.length && awards.online.value">
       <AwardEditionNavigation :campaigns="[]" selected-campaign-id="orange-awards-1" />
       <p class="award-empty-note">暂无开放的活动，先回顾第一届十二橙器。</p>
-      <AwardArchive :edition="1" :entries="firstEditionEntries" />
+      <LazyAwardArchive :edition="1" :entries="firstEditionEntries" />
     </template>
     <template v-if="campaigns.length">
       <AwardEditionNavigation :campaigns="campaigns" :selected-campaign-id="selectedCampaignId" />
-      <AwardArchive
+      <LazyAwardArchive
         v-if="archived"
         :key="campaign.id"
         :edition="campaign.edition"
@@ -486,13 +460,13 @@ async function withdrawBallot() {
         <div class="award-main">
           <section v-if="campaign.phase === 'voting'" class="award-live-summary" aria-label="投票进度">
             <h2>{{ tieBreak ? `同票加赛 · 第 ${campaign.votingRound} 轮` : campaign.votingRound === 2 ? '二次投票 · 补足入选名额' : '首轮投票' }}</h2>
-            <p>已有 {{ qualifiedCount }} 部作品得分 · 计划入选 {{ campaign.winnerCount }} 部。分数每 15 秒更新。</p>
+            <p>已有 {{ qualifiedCount }} 部作品得分 · 计划入选 {{ campaign.winnerCount }} 部。<template v-if="!hideTieBreakScores">打开实时排名后每 5 秒更新。</template></p>
             <p v-if="tieBreak">{{ tieBreakVoteGuide }}{{ tieBreakOrderGuide }}仅影响前三名或入选资格的并列需继续加赛。</p>
             <p v-else-if="campaign.votingRound === 2">首轮 {{ campaign.lockedCandidateIds?.length || 0 }} 部已得分作品保留，仅可对其余已提名作品补投。</p>
             <p v-if="!tieBreak && campaign.votingRound === 2 && !awards.votingCandidates.value.length" role="status">所有提名作品均已得分，目前没有可补投的作品。现有提名不足计划名额时，最终只能公布实际有效作品。</p>
             <button class="button secondary" @click="awards.initialize">刷新分数</button>
           </section>
-          <TieBreakBallot
+          <LazyTieBreakBallot
             v-if="tieBreak && (campaign.phase === 'voting' || tab === 'ballot')"
             :key="campaign.id + ':' + campaign.votingRound"
             :enabled="canVote"
@@ -562,23 +536,23 @@ async function withdrawBallot() {
             </div>
             <div class="award-board-toolbar">
               <div ref="tabRail" class="award-tabs" role="group" aria-label="活动列表">
-                <button v-if="showRankingTab" :class="{active:tab==='ranking'}" :aria-pressed="tab==='ranking'" @click="tab='ranking'">实时排名</button>
+                <button v-if="showRankingTab" :class="{active:tab==='ranking'}" :aria-pressed="tab==='ranking'" @click="switchTab('ranking')">实时排名</button>
                 <button
                   :class="{ active: tab === 'candidates' }"
                   :aria-pressed="tab === 'candidates'"
-                  @click="tab = 'candidates'"
+                  @click="switchTab('candidates')"
                 >
                   候选作品</button
                 ><button
                   :class="{ active: tab === 'mine' }"
                   :aria-pressed="tab === 'mine'"
-                  @click="tab = 'mine'"
+                  @click="switchTab('mine')"
                 >
                   我的提名 <span>{{ myNominations.length }}</span></button
                 ><button
                   :class="{ active: tab === 'ballot' }"
                   :aria-pressed="tab === 'ballot'"
-                  @click="tab = 'ballot'"
+                  @click="switchTab('ballot')"
                 >
                   我的选票
                 </button>
@@ -591,13 +565,13 @@ async function withdrawBallot() {
                 </label>
               </div>
             </div>
-            <div ref="tabPanel" class="award-tab-panel">
-              <template v-if="tab === 'candidates'"
+            <div ref="tabPanel" class="award-tab-panel" :class="{ 'award-transition-panel': tab !== 'ballot' || !weighted || tieBreak }">
+              <div v-show="tab === 'candidates'"
                 ><div v-if="!availableCandidates.length" class="empty-state award-empty">
                   <span class="award-empty-spark"><DecorativeSpark /></span>
                   <h3>
                     {{
-                      search
+                      queries.candidates
                         ? '没有找到这部作品'
                         : campaign.phase === 'draft'
                           ? '下一届故事，正在准备中'
@@ -606,7 +580,7 @@ async function withdrawBallot() {
                   </h3>
                   <p>
                     {{
-                      search
+                      queries.candidates
                         ? '换个关键词试试。'
                         : campaign.phase === 'draft'
                           ? '名额和时间由管理员确认后公布，先翻翻第一届的书单吧。'
@@ -653,10 +627,10 @@ async function withdrawBallot() {
                         <summary>提名人：{{ item.nominations.map(nominationDisplayName).join('、') }}</summary>
                         <div v-for="n in item.nominations" :key="n.id"><strong>{{ nominationDisplayName(n) }}</strong> · {{ statusNames[n.status] }}<time>{{ formatNominationTime(n) }}<span> · 来源：{{ nominationDisplaySource(n) }}</span></time><p v-if="nominationDisplayReason(n)">{{ nominationDisplayReason(n) }}</p></div>
                       </details>
-                      <AwardCandidateEditor v-if="canRepeatNominations" :candidate="item" :campaign-id="campaign.id" :catalog="works" @updated="refreshWorks()" />
-                      <details v-if="awards.recommendations.value.some((rec) => rec.candidateId === item.id)" class="award-public-details">
-                        <summary>查看署名推荐词（{{ awards.recommendations.value.filter((rec) => rec.candidateId === item.id).length }}）</summary>
-                        <div v-for="(rec, index) in awards.recommendations.value.filter((rec) => rec.candidateId === item.id)" :key="index"><strong>{{ rec.authorName }}</strong> · 第 {{ rec.round }} 轮<p>{{ rec.text }}</p></div>
+                      <LazyAwardCandidateEditor v-if="canRepeatNominations" :candidate="item" :campaign-id="campaign.id" :catalog="works" @updated="refreshWorks()" />
+                      <details v-if="recommendationsById.has(item.id)" class="award-public-details">
+                        <summary>查看署名推荐词（{{ recommendationsFor(item.id).length }}）</summary>
+                        <div v-for="(rec, index) in recommendationsFor(item.id)" :key="index"><strong>{{ rec.authorName }}</strong> · 第 {{ rec.round }} 轮<p>{{ rec.text }}</p></div>
                       </details>
                       <label v-if="campaign.phase === 'voting' && !weighted && !tieBreak" class="award-vote-choice"
                         ><input
@@ -675,9 +649,9 @@ async function withdrawBallot() {
                       </button>
                     </div>
                   </article></div
-              ></template>
-              <AwardLiveRanking v-else-if="tab==='ranking' && showRankingTab" :results="results" :candidates="candidates" :weighted="weighted" :ended="ended" :archived="campaign.phase==='archived'" :updated-at="awards.lastUpdated.value" :busy="liveRefreshing" :error="liveError" :query="search" :recommendations="campaign.edition >= 2 && ended ? awards.recommendations.value : []" @refresh="refreshScores" />
-              <template v-else-if="tab === 'mine'"
+              ></div>
+              <LazyAwardLiveRanking v-if="visited.has('ranking') && showRankingTab" v-show="tab === 'ranking'" :results="results" :candidates="candidates" :weighted="weighted" :ended="ended" :archived="campaign.phase==='archived'" :updated-at="awards.lastUpdated.value" :busy="liveRefreshing" :error="liveError" :query="queries.ranking" :recommendations="campaign.edition >= 2 && ended ? awards.recommendations.value : []" @refresh="refreshScores" />
+              <div v-if="visited.has('mine')" v-show="tab === 'mine'"
                 ><div v-if="!myNominations.length" class="empty-state">
                   <AppIcon name="pen" :size="28" />
                   <h3>让你的喜欢，被更多人看见</h3>
@@ -706,9 +680,9 @@ async function withdrawBallot() {
                       </button>
                     </div>
                   </article>
-                </div></template
+                </div></div
               >
-              <template v-else-if="!weighted && !tieBreak"
+              <template v-if="tab === 'ballot' && !weighted && !tieBreak"
                 ><div v-if="!myBallot" class="empty-state">
                   <AppIcon name="check" :size="28" />
                   <h3>你的这一票，还在等候</h3>
@@ -719,7 +693,7 @@ async function withdrawBallot() {
                         : '投票开放后，可以在这里查看已提交的选票。'
                     }}
                   </p>
-                  <button v-if="canVote" class="button secondary" @click="tab = 'candidates'">
+                  <button v-if="canVote" class="button secondary" @click="switchTab('candidates')">
                     去选择作品<AppIcon name="arrowRight" :size="15" />
                   </button>
                 </div>
@@ -739,7 +713,7 @@ async function withdrawBallot() {
                       }}
                     </li>
                   </ul>
-                  <button v-if="canVote" class="text-link" @click="tab = 'candidates'">
+                  <button v-if="canVote" class="text-link" @click="switchTab('candidates')">
                     修改我的选票<AppIcon name="pen" :size="15" />
                   </button>
                   <p v-else class="award-small-note">本阶段选票已锁定，无法再修改。</p>
@@ -749,10 +723,10 @@ async function withdrawBallot() {
           </section>
           <div
             v-if="weighted && !tieBreak && (campaign.phase === 'voting'||tab==='ballot')"
-            ref="weightedBallotPanel"
+            ref="weightedBallotPanel" :class="{ 'award-transition-panel': tab === 'ballot' }"
             class="award-tab-panel"
           >
-            <WeightedAwardBallot
+            <LazyWeightedAwardBallot
               :key="campaign.id + ':' + (campaign.votingRound || 1)"
               :enabled="canVote && awards.votingCandidates.value.length > 0"
             />
@@ -897,7 +871,7 @@ async function withdrawBallot() {
         <label v-if="sourceMode === 'catalog'" class="nomination-source">书库作品<select v-model="selectedWorkId" :disabled="submitting" @change="chooseWork">
           <option :value="null">请选择作品</option><option v-for="work in works" :key="work.rank" :value="work.rank">{{ work.title }}{{ work.studio ? ' · ' + work.studio : '' }}</option>
         </select></label>
-        <BangumiSearch v-if="sourceMode === 'bangumi'" :works="works" selectable :selecting="submitting" selection-label="选择此作品提名" @selected="chooseBangumi" />
+        <LazyBangumiSearch v-if="sourceMode === 'bangumi'" :works="works" selectable :selecting="submitting" selection-label="选择此作品提名" @selected="chooseBangumi" />
         <p class="nomination-help">已有作品复用书库资料；新作品将在提交提名时一并收录并记录添加人，提名仍需审核。</p><p v-if="canRepeatNominations" class="nomination-help nomination-owner-help">超级管理员可重复提名同一作品，不受个人提名数量上限限制；每条记录仍需审核。</p>
         <p v-if="selectedWork || selectedSubject" class="nomination-selection" role="status">已选择：{{ formTitle }}{{ selectedWork ? ' · 已在书库' : ' · 来自 Bangumi' }}</p>
         <form class="award-form" @submit.prevent="submitNomination">
@@ -947,6 +921,31 @@ async function withdrawBallot() {
     </template>
   </div>
 </template>
+<style>
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-award-direction] .award-transition-panel { view-transition-name: award-panel; }
+  :root[data-award-direction]::view-transition { pointer-events: none; }
+  :root[data-award-direction]::view-transition-old(root) { animation: none; opacity: 0; }
+  :root[data-award-direction]::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+  :root[data-award-direction]::view-transition-group(award-panel) {
+    animation: none;
+    overflow: clip;
+  }
+  :root[data-award-direction]::view-transition-old(award-panel) {
+    animation: award-panel-out 160ms ease-in both;
+  }
+  :root[data-award-direction]::view-transition-new(award-panel) {
+    animation: award-panel-in 260ms cubic-bezier(.22,1,.36,1) both;
+  }
+  :root[data-award-direction="back"] { --award-offset: -14px; }
+}
+@keyframes award-panel-out {
+  to { opacity: 0; transform: translateX(calc(-1 * var(--award-offset, 14px))); }
+}
+@keyframes award-panel-in {
+  from { opacity: 0; transform: translateX(var(--award-offset, 14px)); }
+}
+</style>
 
 <style scoped>
 .award-placeholder h1 { min-height: 2lh; }

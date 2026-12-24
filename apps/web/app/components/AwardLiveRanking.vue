@@ -14,13 +14,13 @@ const props = defineProps<{
   recommendations?: AwardPublicRecommendation[]
 }>()
 defineEmits<{ refresh: [] }>()
-const rows = computed<(AwardResult & { recorded: boolean })[]>(() => {
-  const known = new Set(props.results.map((result) => result.id))
+const known = computed(() => new Set(props.results.map((result) => result.id)))
+const rows = computed<AwardResult[]>(() => {
   return [
-    ...props.results.map((result) => ({ ...result, recorded: true })),
+    ...props.results,
     ...props.candidates
-      .filter((candidate) => !known.has(candidate.id))
-      .map((candidate) => ({ ...candidate, rank: 0, votes: 0, recorded: false })),
+      .filter((candidate) => !known.value.has(candidate.id))
+      .map((candidate) => ({ ...candidate, rank: 0, votes: 0 })),
   ]
     .filter((item) => `${item.title} ${item.studio}`.toLowerCase().includes(props.query.trim().toLowerCase()))
     .sort(
@@ -28,6 +28,24 @@ const rows = computed<(AwardResult & { recorded: boolean })[]>(() => {
         (a.rank || Number.MAX_SAFE_INTEGER) - (b.rank || Number.MAX_SAFE_INTEGER) ||
         a.title.localeCompare(b.title, 'zh-CN'),
     )
+})
+const sharedRanks = computed(() => {
+  const seen = new Set<number>()
+  const shared = new Set<number>()
+  for (const item of rows.value) {
+    if (seen.has(item.rank)) shared.add(item.rank)
+    seen.add(item.rank)
+  }
+  return shared
+})
+const byCandidate = computed(() => {
+  const groups = new Map<string, AwardPublicRecommendation[]>()
+  for (const item of props.recommendations || []) {
+    const list = groups.get(item.candidateId) || []
+    list.push(item)
+    groups.set(item.candidateId, list)
+  }
+  return groups
 })
 const timestamp = computed(() =>
   props.updatedAt
@@ -62,7 +80,7 @@ const timestamp = computed(() =>
       <span :class="{ 'is-live': !archived }" />北京时间 {{ timestamp }} 更新{{ archived ? ' · 已归档' : '' }}
     </p>
     <p v-if="error" class="form-error" role="alert">{{ error }}，当前保留上次成功更新的数据。</p>
-    <ol v-if="rows.length" class="ranking-list">
+    <TransitionGroup v-if="rows.length" tag="ol" name="rank" class="ranking-list">
       <li
         v-for="item in rows"
         :key="item.id"
@@ -76,28 +94,37 @@ const timestamp = computed(() =>
           <h4>{{ item.title }}</h4>
           <p>{{ item.studio || '制作组待补充' }}</p>
           <small>提名人：{{ item.nominations.map(nominationDisplayName).join('、') || '历史记录' }}</small
-          ><small v-if="ended && !item.recorded">结果公布后补录 · 不计入历史排名</small>
+          ><small v-if="ended && !known.has(item.id)">结果公布后补录 · 不计入历史排名</small>
         </div>
         <div class="ranking-points">
           <small v-for="score in item.tieBreakScores" :key="score.round"
             >第 {{ score.round }} 轮加赛 {{ score.votes }} 票</small
           >
-          <strong>{{ item.votes }}</strong
+          <strong :key="item.votes">{{ item.votes }}</strong
           ><span>{{ weighted ? '分' : '票' }}</span
-          ><small
-            v-if="item.votes > 0 && rows.some((other) => other.id !== item.id && other.rank === item.rank)"
-            >并列</small
-          >
+          ><small v-if="item.votes > 0 && sharedRanks.has(item.rank)">并列</small>
         </div>
-        <AwardRecommendationList
-          :items="recommendations?.filter((entry) => entry.candidateId === item.id) || []"
-        />
+        <AwardRecommendationList v-if="byCandidate.has(item.id)" :items="byCandidate.get(item.id)!" />
       </li>
-    </ol>
+    </TransitionGroup>
     <p v-else class="empty-state">{{ query ? '没有匹配的作品。' : '暂时没有排名数据。' }}</p>
   </section>
 </template>
 <style scoped>
+@media (prefers-reduced-motion: no-preference) {
+  .ranking-list .rank-move {
+    transition: transform 350ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .ranking-points strong {
+    animation: rank-score 260ms ease-out;
+  }
+}
+@keyframes rank-score {
+  from {
+    opacity: 0.55;
+    transform: translateY(3px);
+  }
+}
 .ranking-list li > .award-recommendations {
   grid-column: 1 / -1;
 }

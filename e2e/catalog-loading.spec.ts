@@ -147,7 +147,7 @@ test('慢书库不阻塞活动展示，轮询只拉详情且归档后停止', as
     await expect(page.getByRole('status').filter({ hasText: '正在加载书库' })).toBeVisible()
     await page.keyboard.press('Escape')
     expect(catalogs).toBe(1)
-    await page.clock.runFor(16000)
+    await page.clock.runFor(31000)
     await expect.poll(() => details).toBe(2)
     await expect(page.locator('.app-loading')).toHaveCount(0)
     // Stay inside the API client's 15-second timeout while the response is held.
@@ -203,6 +203,68 @@ test('侧栏进入十二橙器即时展示框架，首个请求合并届次和�
     overview.release()
     catalog.release()
   }
+})
+
+test('排名轮询复用版本，切到个人标签停止读分，名单改变时重新获取概览', async ({ page }) => {
+  await page.clock.install()
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const { campaign } = activity()
+  Object.assign(campaign, { phase: 'voting', votingStart: null, votingEnd: null, votingRule: 'legacy' })
+  const nomination = {
+    id: 'n1',
+    campaignId: campaign.id,
+    candidateId: 'c1',
+    title: '测试作品',
+    studio: '社团',
+    status: 'approved',
+    reason: '测试推荐',
+    accountId: 'member',
+    accountName: '提名人',
+    createdAt: campaign.createdAt,
+  }
+  const tokens: (string | null)[] = []
+  let overviews = 0
+  await page.route('**/api/award-campaigns?view=overview*', (route) => {
+    overviews++
+    return route.fulfill({
+      json: {
+        ...activity(),
+        campaign,
+        campaigns: [campaign],
+        rosterKey: 'r' + overviews,
+        nominations: [nomination],
+        results: [{ ...nomination, id: 'c1', nominations: [nomination], votes: 1, rank: 1 }],
+      },
+    })
+  })
+  await page.route('**/api/award-campaigns/*/live?*', (route) => {
+    const token = new URL(route.request().url()).searchParams.get('scores')
+    tokens.push(token)
+    if (!token) return route.fulfill({ json: { reload: true } })
+    return route.fulfill({
+      json:
+        token === 'initial'
+          ? { scoreKey: 'v1', scores: [{ id: 'c1', votes: 9, rank: 1 }], ballotCount: 9 }
+          : { unchanged: true },
+    })
+  })
+  await page.goto('/awards')
+  await page.getByRole('button', { name: '实时排名', exact: true }).click()
+  const points = page.locator('.ranking-points strong')
+  await expect(points).toHaveText('9')
+  const original = await points.elementHandle()
+  await page.clock.runFor(5100)
+  await expect.poll(() => tokens).toEqual(['initial', 'v1'])
+  await expect(page.getByRole('button', { name: '刷新排名', exact: true })).toBeEnabled()
+  expect(await original!.evaluate((node) => node.isConnected)).toBe(true)
+  await page.getByRole('button', { name: /我的提名/ }).click()
+  await expect(points).not.toBeVisible()
+  await page.clock.runFor(25000)
+  expect(tokens).toEqual(['initial', 'v1'])
+  expect(overviews).toBe(1)
+  await page.clock.runFor(6000)
+  await expect.poll(() => overviews).toBe(2)
+  expect(tokens).toEqual(['initial', 'v1', null])
 })
 
 test('初始化请求未完成就离开活动页，不会在离开后创建轮询', async ({ page }) => {
